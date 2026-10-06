@@ -65,7 +65,12 @@ const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholder
   return (
     <div>
       <div className="flex items-center justify-between gap-3 mb-3">
-        <label className="text-lg sm:text-xl font-semibold text-primary-700">{label}</label>
+        <label className="text-lg sm:text-xl font-semibold text-primary-700">
+          {label}{' '}
+          <span className="font-normal text-primary-500 text-sm">
+            ({mode === 'percent' ? '% of your salary' : 'per paycheck'})
+          </span>
+        </label>
         <div className="flex rounded-lg border-2 border-primary-300 overflow-hidden shrink-0 text-sm font-semibold">
           <button
             type="button"

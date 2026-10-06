@@ -37,16 +37,22 @@ export const INITIAL_JOURNEY_DATA = {
   estimatedTaxPercentage: '',
   estimatedTaxDollarAmount: '',
   netIncomeSelfEmployed: '',
+  // Only asked when taxesWithheld is true — that path only ever collects
+  // take-home pay elsewhere on this step, but a 401(k)/Roth IRA
+  // contribution % is set against gross, not take-home. Collected as a
+  // real number (not estimated) via a salary-or-paycheck entry; the
+  // self-employed path already has true gross in `monthlyIncome` itself.
+  // See getGrossMonthlyIncome in budgetMath.js.
+  grossMonthlyIncome: '',
+  // Which unit the gross entry above was made in, and the raw amount in
+  // that unit — purely for reconstructing the step's UI for a returning
+  // user; grossMonthlyIncome is the field everything else reads.
+  grossIncomeEntryMode: '',
+  grossIncomeEntryAmount: '',
   // Snapshot of `employment` as of the last time the Income step was
   // completed — lets Retirement's intro step detect that employment was
   // changed since without re-deriving history. See Retirement/OpeningPage.jsx.
   incomeConfirmedEmployment: null,
-  // Only asked when there's a 401(k) to ask about — whether the
-  // contribution is already subtracted out of the paycheck amount above.
-  // Retirement's dollar/percent conversions need this to avoid computing a
-  // contribution % against a paycheck that's already net of that same
-  // contribution — see getSalaryBaseForConversion in retirementMath.js.
-  retirementDeductedFromPaycheck: null,
   hasDebt: null,
   debts: [], // [{ name, balance, apr, minPayment }]
 

@@ -1,7 +1,7 @@
 // Shared by the Retirement section's plan step so "what should this person do
 // next" is computed once from their numbers, not re-derived per component.
 
-import { getMonthlyIncome, getLeftover, getPaychecksPerMonth } from '@/utils/budgetMath'
+import { getGrossMonthlyIncome, getLeftover, getPaychecksPerMonth } from '@/utils/budgetMath'
 
 export const RETIREMENT_GOAL_PERCENT = 15
 
@@ -19,35 +19,21 @@ export const clearEmployer401kFields = (updateJourneyData) => {
   updateJourneyData('contributingRothIn401k', null)
 }
 
-// Dollar amounts throughout this file are approximated against take-home
-// pay (getMonthlyIncome), not gross salary — the app never collects gross
-// income (see budgetMath.js), and a real 401(k) contribution % is set
-// against gross. Treat these as directional, not exact paycheck math.
-//
-// One correction is worth making, though: if the 401(k) contribution is
-// already subtracted out before the paycheck amount we asked for (see
-// retirementDeductedFromPaycheck, asked in Income.jsx), that take-home
-// figure is net of the very contribution we're about to compute a % or $
-// against — applying the % again would be measuring against an
-// already-shrunk base. Gross it back up using the contribution % already
-// on file so the conversion is self-consistent.
-export const getSalaryBaseForConversion = (journeyData) => {
-  const takeHome = getMonthlyIncome(journeyData)
-  if (journeyData.retirementDeductedFromPaycheck !== true) return takeHome
-
-  const currentPercent = Number(journeyData.userContribution) || 0
-  if (currentPercent <= 0 || currentPercent >= 100) return takeHome
-  return takeHome / (1 - currentPercent / 100)
-}
-
+// Dollar amounts throughout this file are computed against gross (pre-tax)
+// pay (getGrossMonthlyIncome), since that's what a real 401(k)/Roth IRA
+// contribution % is actually set against — using take-home pay instead
+// would understate every dollar figure for anyone whose taxes are
+// withheld. Both paths in Income.jsx collect real gross now (the
+// self-employed path directly; the taxes-withheld path via a salary-or-
+// paycheck entry), so this is exact rather than estimated.
 export const getMonthlyDollarsForPercent = (journeyData, percent) =>
-  Math.round(getSalaryBaseForConversion(journeyData) * (percent / 100))
+  Math.round(getGrossMonthlyIncome(journeyData) * (percent / 100))
 
 // Inverse of the above — lets an input accept a raw dollar amount and
 // store it back as the canonical percent the rest of this file works in.
 export const getPercentForMonthlyDollars = (journeyData, dollars) => {
-  const base = getSalaryBaseForConversion(journeyData)
-  return base > 0 ? (dollars / base) * 100 : 0
+  const gross = getGrossMonthlyIncome(journeyData)
+  return gross > 0 ? (dollars / gross) * 100 : 0
 }
 
 // 401(k)/Roth IRA elections are set per paycheck, not monthly — with

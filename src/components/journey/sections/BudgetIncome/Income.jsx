@@ -13,11 +13,6 @@ const TAXES_WITHHELD_OPTIONS = [
   { value: false, label: 'No', description: 'I get the full amount and handle taxes myself' },
 ]
 
-const RETIREMENT_DEDUCTED_OPTIONS = [
-  { value: true, label: 'Yes', description: 'My 401(k) contribution is already subtracted from that amount' },
-  { value: false, label: 'No', description: "That amount is before my 401(k) contribution comes out" },
-]
-
 const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
   const [frequency, setFrequency] = useState(journeyData.payFrequency || '')
   const [paycheckAmount, setPaycheckAmount] = useState(journeyData.paycheckAmount || 0)
@@ -28,8 +23,13 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
   // 1099 contractors are "employed at a company").
   const [taxesWithheld, setTaxesWithheld] = useState(journeyData.taxesWithheld ?? null)
   const [taxPercentage, setTaxPercentage] = useState(journeyData.estimatedTaxPercentage || 25)
-  const [retirementDeducted, setRetirementDeducted] = useState(journeyData.retirementDeductedFromPaycheck ?? null)
-  const hasEmployer401k = journeyData.hasEmployer401k === true
+  // Gross pay — only asked for taxes-withheld employees, since the
+  // self-employed path already collects true gross directly (below). Most
+  // people know their salary more readily than their exact gross per
+  // paycheck, so salary is the default entry mode, but either converts to
+  // the same monthly figure.
+  const [grossMode, setGrossMode] = useState(journeyData.grossIncomeEntryMode || 'salary')
+  const [grossAmount, setGrossAmount] = useState(String(journeyData.grossIncomeEntryAmount || ''))
   const { isExiting, transitionTo } = useStepTransition()
 
   const displayPaycheck = customPaycheck || paycheckAmount
@@ -39,6 +39,11 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
     ? monthlyIncome * (1 - taxPercentage / 100)
     : monthlyIncome
   const taxAmount = taxesWithheld === false ? monthlyIncome - afterTaxMonthly : 0
+  const grossMonthlyIncome = grossAmount === ''
+    ? 0
+    : Math.round(grossMode === 'salary'
+        ? Number(grossAmount) / 12
+        : Number(grossAmount) * (PAYCHECKS_PER_MONTH[frequency] || 1))
   const debtMinPayments = getDebtMinPayments(journeyData)
   const totalExpenses = (journeyData.monthlyExpenses || 0) + debtMinPayments
   const leftover = afterTaxMonthly - totalExpenses
@@ -48,7 +53,9 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
     updateJourneyData('paycheckAmount', displayPaycheck)
     updateJourneyData('monthlyIncome', monthlyIncome)
     updateJourneyData('taxesWithheld', taxesWithheld)
-    updateJourneyData('retirementDeductedFromPaycheck', hasEmployer401k ? retirementDeducted : null)
+    updateJourneyData('grossIncomeEntryMode', taxesWithheld === true ? grossMode : '')
+    updateJourneyData('grossIncomeEntryAmount', taxesWithheld === true ? (Number(grossAmount) || 0) : '')
+    updateJourneyData('grossMonthlyIncome', taxesWithheld === true ? grossMonthlyIncome : '')
 
     if (taxesWithheld === false) {
       updateJourneyData('estimatedTaxPercentage', taxPercentage)
@@ -80,7 +87,7 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
   ]
 
   const isComplete = frequency && taxesWithheld !== null && displayPaycheck > 0
-    && (!hasEmployer401k || retirementDeducted !== null)
+    && (taxesWithheld === false || grossAmount !== '')
 
   return (
     <StepContainer
@@ -179,19 +186,58 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
         </div>
       )}
 
-      {/* Retirement Deduction — only matters if there's a 401(k) contribution
-          that could already be baked into the paycheck amount above; feeds
-          Retirement's dollar/percent conversions (see retirementMath.js). */}
-      {hasEmployer401k && frequency && taxesWithheld !== null && displayPaycheck > 0 && (
+      {/* Gross Income — only for taxes-withheld employees; the self-employed
+          path already collects true gross directly via the paycheck
+          question above. Needed because 401(k)/Roth IRA contribution
+          percentages are set against gross pay, not take-home. */}
+      {taxesWithheld === true && frequency && (
         <div className="mb-8 animate-fadeIn">
-          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-4">
-            Is your 401(k) contribution already taken out of the amount above?
+          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-2">
+            What&apos;s your gross pay, before taxes and deductions?
           </label>
-          <OptionGrid
-            options={RETIREMENT_DEDUCTED_OPTIONS}
-            selectedValue={retirementDeducted}
-            onChange={setRetirementDeducted}
-          />
+          <p className="text-sm text-primary-500 mb-4">
+            Separate from the take-home amount above — this is what your 401(k) and Roth IRA
+            contribution percentages are actually calculated against.
+          </p>
+
+          <div className="flex rounded-lg border-2 border-primary-300 overflow-hidden mb-4 text-sm font-semibold w-fit">
+            <button
+              type="button"
+              onClick={() => setGrossMode('salary')}
+              className={`px-4 py-2 transition-colors ${grossMode === 'salary' ? 'bg-accent-green-600 text-white' : 'bg-white text-primary-600 hover:bg-primary-50'}`}
+            >
+              Annual Salary
+            </button>
+            <button
+              type="button"
+              onClick={() => setGrossMode('paycheck')}
+              className={`px-4 py-2 transition-colors ${grossMode === 'paycheck' ? 'bg-accent-green-600 text-white' : 'bg-white text-primary-600 hover:bg-primary-50'}`}
+            >
+              Per Paycheck
+            </button>
+          </div>
+
+          <div className="bg-primary-50 border-2 border-primary-300 rounded-xl p-4">
+            <label className="block text-sm font-semibold text-primary-700 mb-2">
+              {grossMode === 'salary' ? 'Annual salary:' : 'Gross per paycheck:'}
+            </label>
+            <div className="flex items-center gap-2">
+              <span className="text-xl sm:text-2xl font-bold text-primary-700">$</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder={grossMode === 'salary' ? '65000' : '2700'}
+                value={grossAmount}
+                onChange={(e) => setGrossAmount(e.target.value.replace(/[^\d]/g, ''))}
+                className="flex-1 min-w-0 text-xl sm:text-2xl font-bold p-2 border-2 border-primary-300 rounded-lg focus:border-accent-green-600 focus:outline-none bg-white"
+              />
+            </div>
+            {grossAmount !== '' && (
+              <p className="text-sm text-primary-600 mt-2">
+                ≈ ${grossMonthlyIncome.toLocaleString()}/month gross
+              </p>
+            )}
+          </div>
         </div>
       )}
 
