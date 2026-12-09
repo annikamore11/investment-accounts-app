@@ -15,6 +15,20 @@ export function readGuestJourney() {
   }
 }
 
+// Same shape useJourneySave.jsx writes on its debounced auto-save — shared
+// here so a one-off write (e.g. a quick edit made from Home, outside the
+// journey wizard) doesn't carry its own copy of that shape to drift out of
+// sync with it.
+export function writeGuestJourney(data, section, stepInSection) {
+  if (typeof window === 'undefined') return
+  localStorage.setItem(GUEST_KEY, JSON.stringify({
+    data,
+    section,
+    stepInSection,
+    lastSaved: new Date().toISOString(),
+  }))
+}
+
 // Internal navigation bookkeeping, not answers — always present with
 // "empty" defaults (0s, []s) that are never === false/null/'', so they'd
 // otherwise always look "answered" to the check below.

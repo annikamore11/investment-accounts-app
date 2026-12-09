@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { saveJourneyToDatabase } from '@/utils/JourneyStorage'
+import { writeGuestJourney } from '@/utils/guestJourney'
 
 const SAVE_DEBOUNCE_MS = 1000
 
@@ -18,12 +19,7 @@ export const useJourneySave = ({ user, journeyData, currentSection, currentStepI
       if (user) {
         saveJourneyToDatabase(journeyData, currentSection, currentStepInSection)
       } else {
-        localStorage.setItem('journey_guest', JSON.stringify({
-          data: journeyData,
-          section: currentSection,
-          stepInSection: currentStepInSection,
-          lastSaved: new Date().toISOString(),
-        }))
+        writeGuestJourney(journeyData, currentSection, currentStepInSection)
       }
     }
 

@@ -6,9 +6,12 @@ import { useQuery } from 'convex/react'
 import { ArrowRight, Check, User, Wallet, Shield, PiggyBank, TrendingUp } from 'lucide-react'
 import { api } from '../../convex/_generated/api'
 import { useAuth } from '@/context/AuthContext'
-import { readGuestJourney, hasAnswers } from '@/utils/guestJourney'
+import { readGuestJourney, writeGuestJourney, hasAnswers } from '@/utils/guestJourney'
+import { saveJourneyToDatabase } from '@/utils/JourneyStorage'
+import { getFlightPlan } from '@/utils/flightPlan'
 import { SECTION_CONFIGS, INITIAL_JOURNEY_DATA, getSectionCompletion } from './journey/sections'
 import MarketingLanding from './MarketingLanding'
+import FlightPlanDashboard from './FlightPlanDashboard'
 
 // Welcome is just the pitch step, not a real content area — leave it out of
 // the section grid below.
@@ -43,6 +46,21 @@ export default function Home() {
   // client-only (see the dynamic ssr:false import in app/page.jsx), so
   // there's no server-render to mismatch against.
   const [guestJourney] = useState(() => (user ? null : readGuestJourney()))
+  // Temporary preview hook so the Flight Plan can be checked in a browser
+  // before the real readiness threshold (currently "every section done")
+  // is dialed in — remove once that threshold is settled.
+  const [forceFlightPlanPreview] = useState(() => (
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('flightPlan') === '1'
+  ))
+  // Quick edits made from the Flight Plan (marking a tier's action done)
+  // apply on top of whatever Convex/localStorage last loaded, so the UI
+  // updates immediately without waiting on the save round-trip. For a
+  // signed-in user this is belt-and-suspenders — `doc` is a live Convex
+  // query and will reflect the save on its own — but a guest's journey
+  // (`guestJourney`) was read once into state on mount and never refreshes
+  // itself, so without this a guest's quick edit would write to
+  // localStorage correctly but keep rendering the stale pre-edit values.
+  const [journeyDataOverride, setJourneyDataOverride] = useState(null)
 
   // min-h-screen, not null: rendering nothing here collapses <main> to zero
   // height for the brief window auth/Convex are still resolving, which
@@ -53,9 +71,22 @@ export default function Home() {
   if (user && doc === undefined) return <div className="min-h-screen" />
 
   const rawData = user ? doc?.journeyData : guestJourney?.data
-  const journeyData = { ...INITIAL_JOURNEY_DATA, ...(rawData || {}) }
+  const journeyData = journeyDataOverride || { ...INITIAL_JOURNEY_DATA, ...(rawData || {}) }
   const hasProgress = hasAnswers(journeyData)
   const lastSaved = user ? doc?.lastUpdated : guestJourney?.lastSaved
+
+  // Writes straight through (no debounce) — unlike the journey wizard's
+  // continuous typing, a Flight Plan quick edit is one deliberate click, so
+  // there's nothing to coalesce and no reason to delay the save.
+  const updateJourneyData = (key, value) => {
+    const updated = { ...journeyData, [key]: value }
+    setJourneyDataOverride(updated)
+    if (user) {
+      saveJourneyToDatabase(updated, doc?.currentSection || 'welcome', doc?.currentStep || 0)
+    } else {
+      writeGuestJourney(updated, guestJourney?.section || 'welcome', guestJourney?.stepInSection || 0)
+    }
+  }
 
   // A true cold visitor — no account, no guest progress — gets the
   // marketing pitch instead of a dashboard that has nothing to show yet.
@@ -71,14 +102,28 @@ export default function Home() {
 
   const firstName = user?.firstName || user?.primaryEmailAddress?.emailAddress?.split('@')[0]
 
+  // The Flight Plan needs a finished picture to reason about (every
+  // section's answers, not just some) — until then the section-by-section
+  // dashboard below is the more honest view of where someone actually is.
+  const flightPlanReady = forceFlightPlanPreview || (totalSteps > 0 && totalCompleted === totalSteps)
+
   return (
     <div className="min-h-screen static-background">
       <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-16 md:pt-36 md:pb-24">
-        <Hero firstName={firstName} hasProgress={hasProgress} percent={percent} lastSaved={lastSaved} />
-
-        {!user && <GuestNudge hasProgress={hasProgress} />}
-
-        <SectionGrid perSection={perSection} />
+        {flightPlanReady ? (
+          <FlightPlanDashboard
+            firstName={firstName}
+            plan={getFlightPlan(journeyData)}
+            journeyData={journeyData}
+            onUpdate={updateJourneyData}
+          />
+        ) : (
+          <>
+            <Hero firstName={firstName} hasProgress={hasProgress} percent={percent} lastSaved={lastSaved} />
+            {!user && <GuestNudge hasProgress={hasProgress} />}
+            <SectionGrid perSection={perSection} />
+          </>
+        )}
       </div>
     </div>
   )

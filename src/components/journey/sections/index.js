@@ -111,11 +111,6 @@ export const INITIAL_JOURNEY_DATA = {
   // step itself still defaults the slider's position to 5.
   riskTolerance: '',
   investmentMethod: null,
-  // Set only when BrokerageAccountCheck actually shows the consolidation
-  // ask (i.e. the user has money at a non-Fidelity institution already) —
-  // null everywhere else, not false, so "never asked" stays distinguishable
-  // from "asked and said no."
-  wantsFidelityConsolidation: null,
 
   // Progress tracking
   lastStepInSection: emptyPerSection(() => 0),

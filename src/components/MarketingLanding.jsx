@@ -41,12 +41,12 @@ const Reveal = ({ children, className = '', delayMs = 0 }) => {
   )
 }
 
-// Types `text` in one character at a time with a steadily-blinking cursor
-// left behind at the end, in the style of lincolnproject.us's hero. Driven
-// by `playKey` so it restarts in lockstep with the hero flight animation
-// every time the hero scrolls back into view, rather than only once on
-// first load. Respects prefers-reduced-motion by rendering the full text
-// immediately instead of animating it in.
+// Types `text` in one character at a time with a blinking cursor that
+// disappears once typing finishes, in the style of lincolnproject.us's
+// hero. Driven by `playKey` so it restarts in lockstep with the hero flight
+// animation every time the hero scrolls back into view, rather than only
+// once on first load. Respects prefers-reduced-motion by rendering the
+// full text immediately instead of animating it in.
 const TypewriterText = ({ text, playKey, startDelayMs = 0, speedMs = 16, onComplete }) => {
   const [charCount, setCharCount] = useState(0)
   const intervalRef = useRef(null)
@@ -86,10 +86,12 @@ const TypewriterText = ({ text, playKey, startDelayMs = 0, speedMs = 16, onCompl
   return (
     <span aria-hidden="true">
       {text.slice(0, charCount)}
-      <span
-        className="inline-block w-[0.55ch] -mb-[0.1em] ml-0.5 bg-amber-400"
-        style={{ height: '1em', animation: 'cursorBlink 0.9s step-end infinite' }}
-      />
+      {charCount < text.length && (
+        <span
+          className="inline-block w-[0.55ch] -mb-[0.1em] ml-0.5 bg-amber-400"
+          style={{ height: '1em', animation: 'cursorBlink 0.9s step-end infinite' }}
+        />
+      )}
     </span>
   )
 }
@@ -173,12 +175,12 @@ const FEATURES = [
  */
 export default function MarketingLanding() {
   const [heroRef, flightPlayKey] = useReplayOnView()
-  // The plane used to launch alongside the headline/typing, which read as
-  // too much happening at once. Now it waits offstage until the body copy
-  // finishes typing, so the hero plays as one beat at a time: headline,
-  // then copy, then flight. Reset whenever the hero replays (flightPlayKey
-  // bumps) so re-scrolling into view gets the same held-back plane instead
-  // of it launching immediately on the replay.
+  // The plane used to launch alongside the headline, which read as too much
+  // happening at once. Now it waits offstage until "earning" finishes
+  // typing, so the hero plays as one beat at a time: headline, then flight.
+  // Reset whenever the hero replays (flightPlayKey bumps) so re-scrolling
+  // into view gets the same held-back plane instead of it launching
+  // immediately on the replay.
   const [planeReady, setPlaneReady] = useState(false)
   useEffect(() => {
     setPlaneReady(false)
@@ -230,26 +232,27 @@ export default function MarketingLanding() {
             </div>
 
             <Reveal>
-              <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold text-primary-50 mb-7 sm:mb-6 leading-[1.15] sm:leading-[1.05]">
-                From learning to{' '}
-                <span
-                  className="inline-block mr-1.5 font-display italic text-amber-400"
-                  style={{ animation: 'fadeIn 0.6s ease-out 0.5s backwards' }}
-                >
-                  earning
-                </span>
-                .
-              </h1>
-              <p
-                className="max-w-xl text-primary-300 text-lg md:text-xl mb-10 sm:mb-8"
-                aria-label="Simple, personalized to your numbers, and actually actionable. From retirement to savings, we'll help you feel confident and get set up. Watch money start working for you."
+              <h1
+                className="text-4xl sm:text-5xl md:text-6xl font-bold text-primary-50 mb-7 sm:mb-6 leading-[1.15] sm:leading-[1.05]"
+                aria-label="From learning to earning."
               >
-                <TypewriterText
-                  text="Simple, personalized to your numbers, and actually actionable. From retirement to savings, we'll help you feel confident and get set up. Watch money start working for you."
-                  playKey={flightPlayKey}
-                  startDelayMs={1100}
-                  onComplete={() => setPlaneReady(true)}
-                />
+                <span aria-hidden="true">
+                  From learning to{' '}
+                  <span className="inline-block mr-1.5 font-display italic text-amber-400">
+                    <TypewriterText
+                      text="earning"
+                      playKey={flightPlayKey}
+                      startDelayMs={500}
+                      speedMs={70}
+                      onComplete={() => setPlaneReady(true)}
+                    />
+                  </span>
+                  .
+                </span>
+              </h1>
+              <p className="max-w-xl text-primary-300 text-lg md:text-xl mb-10 sm:mb-8">
+                Simple, personalized to your numbers, and actually actionable. From retirement to savings,
+                we&apos;ll help you feel confident and get set up. Watch money start working for you.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-4">
@@ -264,30 +267,7 @@ export default function MarketingLanding() {
             </Reveal>
           </div>
 
-          {/* The flight plan itself, shown before the first CTA does any
-              work of its own: every leg named and iconed exactly as it
-              appears once inside the journey, visible at every breakpoint
-              (unlike the decorative HeroPlaneFlight animation above, which
-              is xl-only) so this is the one guaranteed place a cold visitor
-              sees the actual shape of what "guided" means here. */}
-          <div className="mt-14 sm:mt-12 pt-8 border-t border-primary-700/40">
-            <p className="text-xs font-semibold uppercase tracking-wide text-primary-400 mb-4">
-              Your flight plan
-            </p>
-            <ol className="flex flex-wrap items-center gap-x-3 gap-y-4">
-              {FLIGHT_PLAN_STEPS.map((step, i) => (
-                <li key={step.label} className="flex items-center gap-3">
-                  <span className="grid place-items-center w-9 h-9 rounded-lg border border-primary-400/50 text-primary-100 shrink-0">
-                    <step.icon className="w-4 h-4" aria-hidden="true" />
-                  </span>
-                  <span className="text-sm text-primary-200">{step.label}</span>
-                  {i < FLIGHT_PLAN_STEPS.length - 1 && (
-                    <span aria-hidden="true" className="hidden sm:block w-8 h-px bg-primary-400/30 ml-5" />
-                  )}
-                </li>
-              ))}
-            </ol>
-          </div>
+          
         </div>
       </section>
 

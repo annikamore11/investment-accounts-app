@@ -75,7 +75,7 @@ const EmergencyFundSummary = ({ journeyData, updateJourneyData, nextStep, prevSt
 /* ---------- "I already have one" branch ---------- */
 
 const MOVE_TO_FIDELITY_OPTIONS = [
-  { value: true, label: 'Yes', description: 'Walk me through moving it to Fidelity' },
+  { value: true, label: 'Yes', description: "We'll walk you through it once your journey is done" },
   { value: false, label: 'No', description: "I'll keep it where it is for now" },
 ]
 
@@ -210,6 +210,13 @@ const ExistingFundSummary = ({ journeyData, updateJourneyData }) => {
             columns={2}
             className="mb-0"
           />
+          {moveToFidelity === true && (
+            <InfoBox
+              type="why"
+              message="Once you finish your full journey, we'll walk you through moving it to Fidelity using your real numbers."
+              className="mt-4"
+            />
+          )}
         </div>
       )}
 
@@ -314,6 +321,12 @@ const PlannedFundSummary = ({ journeyData, updateJourneyData }) => {
         <h2 className="text-xl md:text-2xl font-bold text-primary-900">Emergency Fund Summary</h2>
         <p className="text-sm text-primary-600 mt-1">Review your emergency fund plan below</p>
       </div>
+
+      <InfoBox
+        type="why"
+        message="Once you finish your full journey, we'll walk you through opening this account using your real numbers."
+        className="mb-6"
+      />
 
       <div className="space-y-1 mb-8">
         <SummaryRow icon={Building2} label="Financial Institution">

@@ -114,6 +114,13 @@ const RetirementInstitutionsCheck = ({ journeyData, updateJourneyData, nextStep,
             Want to move your Roth IRA to Fidelity too?
           </label>
           <OptionGrid options={MOVE_OPTIONS} selectedValue={moveRothIraToFidelity} onChange={setMoveRothIraToFidelity} />
+          {moveRothIraToFidelity === true && (
+            <InfoBox
+              type="why"
+              message="Once you finish your full journey, we'll walk you through moving it to Fidelity using your real numbers."
+              className="mt-4"
+            />
+          )}
         </div>
       )}
 

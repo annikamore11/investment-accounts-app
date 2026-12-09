@@ -1,7 +1,6 @@
 import EmergencyFundIntro from './EmergencyFundIntro'
 import EmergencyFundAmount from './EmergencyFundAmount'
 import SelectEmergencyAmount from './SelectEmergencyAmount'
-import FidelitySetupGuide from './FidelitySetupGuide'
 import EmergencyFundSummary from './EmergencyFundSummary'
 
 export const emergencyFundConfig = {
@@ -24,30 +23,17 @@ export const emergencyFundConfig = {
       { name: 'Current Status', Component: EmergencyFundAmount },
     ]
 
+    // No more "Setup Guide" step here (either branch) — walking someone
+    // through actually opening/moving a Fidelity account now happens once,
+    // from the Flight Plan on Home, after the full journey is done and the
+    // guide can use their real numbers instead of being shown mid-journey
+    // before the picture's complete. See FidelitySetupGuide.jsx, which
+    // this intentionally no longer imports — it's meant to be surfaced
+    // from there instead, not deleted.
     if (journeyData.hasEmergencyFund === true) {
-      // Existing-fund path: institution, account type, and the option to
-      // move it to Fidelity are all captured on "Your Account" — it's not a
-      // summary yet at this point, it's still deciding things. Setup Guide,
-      // if they opt to move, follows right after since that's where the
-      // decision actually gets made (after they've seen the rate/guidance
-      // callouts that make the case for switching).
-      return [
-        ...base,
-        { name: 'Your Account', Component: EmergencyFundSummary },
-        ...(journeyData.moveToFidelity === true
-          ? [{ name: 'Setup Guide', Component: FidelitySetupGuide }]
-          : []),
-      ]
+      return [...base, { name: 'Your Account', Component: EmergencyFundSummary }]
     }
 
-    // Starting from scratch: Setup Guide walks them through opening the
-    // account, then Summary is an actual recap of what they just set up.
-    return [
-      ...base,
-      ...(journeyData.hasEmergencyFund === false
-        ? [{ name: 'Setup Guide', Component: FidelitySetupGuide }]
-        : []),
-      { name: 'Summary', Component: EmergencyFundSummary },
-    ]
+    return [...base, { name: 'Summary', Component: EmergencyFundSummary }]
   },
 }

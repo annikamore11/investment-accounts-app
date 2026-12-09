@@ -2,6 +2,16 @@
 // persisted in journeyData, so don't rename them without a migration.
 export const FIDELITY = 'Fidelity Investments'
 
+// Institutions are free text everywhere in this app, not a fixed list, so
+// substring matching is the only way to tell. Shared here so each place
+// that cares (EmergencyFundSummary, RetirementInstitutionsCheck,
+// flightPlan) checks the same way.
+export const isFidelity = (institution) =>
+  typeof institution === 'string' && institution.toLowerCase().includes('fidelity')
+
+export const isVanguard = (institution) =>
+  typeof institution === 'string' && institution.toLowerCase().includes('vanguard')
+
 export const ACCOUNT_TYPES = [
   { value: 'money-market', label: 'Money Market Fund (SPAXX)' },
   { value: 'money-market-other', label: 'Money Market Fund (Other)' },
