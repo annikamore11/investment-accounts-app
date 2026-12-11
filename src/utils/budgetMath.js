@@ -1,6 +1,5 @@
-// Shared by BudgetSummary, IncomeExpensesBar, BudgetDonutChart and the
-// Income step's leftover preview so "how much is left over" is computed the
-// same way everywhere — minimum debt payments count as money going out,
+// Shared by BudgetDashboard.jsx and the Income step's leftover preview so
+// "how much is left over" is computed the same way everywhere — minimum debt payments count as money going out,
 // same as rent or groceries, even though they're collected on their own
 // step (see Debt.jsx) rather than typed into the expense breakdown.
 
@@ -32,6 +31,15 @@ export const getMonthlyIncome = (journeyData) =>
     ? journeyData.monthlyIncome || 0
     : journeyData.netIncomeSelfEmployed || 0
 
+// A bonus is a windfall, not steady pay — it deliberately doesn't touch
+// getMonthlyIncome/getLeftover (the budget figures should reflect what's
+// reliably there every month, not a number inflated by money that shows up
+// once a year). It only counts toward gross, below, since 401(k)/Roth IRA
+// contribution percentages are set against total annual comp, not just
+// base salary.
+export const getAnnualBonusMonthlyEquivalent = (journeyData) =>
+  journeyData.hasBonusIncome === true ? (Number(journeyData.annualBonusAmount) || 0) / 12 : 0
+
 // Gross (pre-tax) monthly income — what a 401(k)/Roth IRA contribution
 // percentage is actually set against, unlike getMonthlyIncome above (which
 // is deliberately take-home, for budgeting). Both paths in Income.jsx
@@ -43,8 +51,30 @@ export const getMonthlyIncome = (journeyData) =>
 // wasn't answered (old saved data), which understates gross but is still
 // better than treating the question as unanswerable.
 export const getGrossMonthlyIncome = (journeyData) => {
-  if (!hasTaxesWithheld(journeyData)) return journeyData.monthlyIncome || 0
-  return journeyData.grossMonthlyIncome || journeyData.monthlyIncome || 0
+  const base = !hasTaxesWithheld(journeyData)
+    ? journeyData.monthlyIncome || 0
+    : journeyData.grossMonthlyIncome || journeyData.monthlyIncome || 0
+  return base + getAnnualBonusMonthlyEquivalent(journeyData)
+}
+
+// Every field Income.jsx's taxesWithheld branch writes — cleared together
+// whenever employment changes, so a stale "taxes withheld: yes" from an
+// old "employed at a company" answer can't keep being treated as current
+// after switching to self-employed (or back). Forces the Budget & Income
+// section back to incomplete until it's actually redone, rather than
+// silently carrying forward an answer that may no longer be true. Called
+// from About/Employment.jsx, the one place employment can change.
+export const clearIncomeFields = (updateJourneyData) => {
+  updateJourneyData('payFrequency', '')
+  updateJourneyData('paycheckAmount', '')
+  updateJourneyData('monthlyIncome', '')
+  updateJourneyData('taxesWithheld', null)
+  updateJourneyData('estimatedTaxPercentage', '')
+  updateJourneyData('estimatedTaxDollarAmount', '')
+  updateJourneyData('netIncomeSelfEmployed', '')
+  updateJourneyData('grossMonthlyIncome', '')
+  updateJourneyData('grossIncomeEntryMode', '')
+  updateJourneyData('grossIncomeEntryAmount', '')
 }
 
 export const getDebtMinPayments = (journeyData) =>

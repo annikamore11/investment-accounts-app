@@ -1,48 +1,41 @@
 'use client'
 
 /**
- * Standardized container for journey step components
- * Provides consistent layout, spacing, and mobile responsiveness
+ * One onboarding question, as a page of the app rather than a screen of a
+ * wizard: a white card with the question at the top left, the answer
+ * below it, and the footer's one green button.
+ *
+ * The section header above it (which section, which question of how many,
+ * the progress bar) is drawn by SectionFlow, not here — a step shouldn't
+ * have to know where it sits.
  */
 export default function StepContainer({
   title,
   subtitle,
   children,
   isExiting = false,
-  direction = 'forward', // 'forward' | 'backward'
-  maxWidth = 'md:max-w-4xl'
+  direction = 'forward',
+  maxWidth = '',
 }) {
-  const getTransitionClass = () => {
-    if (isExiting) {
-      // Exit animations - slide out in the direction we're going
-      return direction === 'forward'
-        ? '-translate-x-full opacity-0'   // slide out to the right when going forward
-        : 'translate-x-full opacity-0'  // slide out to the left when going backward
-    }
-    // Enter state - always centered
-    return 'translate-x-0 opacity-100'
-  }
+  const transition = isExiting
+    ? direction === 'forward'
+      ? '-translate-x-6 opacity-0'
+      : 'translate-x-6 opacity-0'
+    : 'translate-x-0 opacity-100'
 
   return (
-    <div className={`w-full ${maxWidth} mx-auto px-2 sm:px-6 md:px-8 transition-all duration-500 ${getTransitionClass()}`}>
-      {/* Header Section */}
-      {(title || subtitle) && (
-        <div className="text-center mt-4 sm:mt-8 md:mt-10 mb-4 sm:mb-6 lg:mb-10 animate-fadeIn">
-          {title && (
-            <h1 className="font-display text-2xl sm:text-3xl md:text-4xl font-bold text-primary-100 mb-2 sm:mb-3 px-2">
-              {title}
-            </h1>
-          )}
-          {subtitle && (
-            <p className="text-base sm:text-lg text-primary-200 px-2 sm:px-4">
-              {subtitle}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Main Content Card */}
-      <div className="bg-primary-100 rounded-2xl shadow-xl p-6 sm:p-6 md:p-8 lg:p-12 animate-fadeIn">
+    <div className={`w-full ${maxWidth} transition-all duration-300 motion-reduce:transition-none ${transition}`}>
+      <div className="card">
+        {(title || subtitle) && (
+          <div className="mb-7">
+            {title && (
+              <h2 className="text-2xl font-bold tracking-tight text-primary-900 md:text-[25px]">{title}</h2>
+            )}
+            {subtitle && (
+              <p className="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-primary-600">{subtitle}</p>
+            )}
+          </div>
+        )}
         {children}
       </div>
     </div>

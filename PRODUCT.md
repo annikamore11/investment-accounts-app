@@ -34,14 +34,12 @@ than requiring a linked bank account.
 
 ## Operating Context
 
-- The journey works fully without an account; progress is kept in
-  `localStorage` for guests.
-- Signing up migrates guest progress into Convex — but only if the
-  account has no saved journey yet, so an existing account logging in is
-  never overwritten (the invariant lives in `src/context/AuthContext.jsx`).
+- The landing page is public. A free account unlocks the full platform.
+- Existing guest progress is imported at sign-in. If the account already
+  has a journey, the app asks which copy to keep (`src/context/AuthContext.jsx`).
 - Returning users land on a dashboard-style home (`/`) showing per-section
   completion and a resume CTA; the journey itself lives at `/journey`.
-- Auth is Clerk; persistence is Convex, keyed by Clerk user id
+- Convex handles passkey sign-in and stores progress by app user ID
   (`convex/journey.ts`, identity from `ctx.auth`, never a client-passed id).
 
 ## Capabilities and Constraints
@@ -83,9 +81,8 @@ work must not fabricate any of that.
 2. Sequence matters — budget, then emergency fund, then retirement, then
    investing; don't let later steps outrun the foundation earlier steps
    establish.
-3. No account required to get value — the guest path must stay fully
-   functional; account creation is an upgrade (persistence), never a
-   gate.
+3. Every tool, guide, and personalized plan is free with a FundJoi account.
+   The public landing page makes that clear before signup.
 4. Adapt to the user's own answers rather than presenting a fixed script
    — irrelevant steps (e.g. 401(k) questions for the self-employed)
    should disappear, not be skippable filler.

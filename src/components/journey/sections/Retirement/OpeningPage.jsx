@@ -4,7 +4,6 @@ import { Check, AlertCircle } from 'lucide-react'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
 import useStepTransition from '@/hooks/useStepTransition'
-import Income from '../BudgetIncome/Income'
 
 const OBJECTIVES = [
   'Ensure that you are receiving your full company match in your 401(k)',
@@ -16,16 +15,15 @@ const OBJECTIVES = [
 const RetirementIntro = ({ journeyData, nextStep, prevStep, goToSection, getStepIndexInSection }) => {
   const { isExiting, transitionTo } = useStepTransition()
 
-  // Income was last confirmed for a different employment answer than the
-  // one on file now (see incomeConfirmedEmployment in Income.jsx) — likely
-  // means they went back to About and changed it without revisiting
-  // Income, so whether taxes are withheld/what they take home may be stale.
-  const incomeMayBeStale =
-    journeyData.incomeConfirmedEmployment != null &&
-    journeyData.incomeConfirmedEmployment !== journeyData.employment
+  // Employment.jsx marks the Income step stale (see markStepStale) when
+  // employment changes without Income being revisited — likely means they
+  // went back to About and changed it, so whether taxes are withheld/what
+  // they take home may no longer be right.
+  const incomeStepIndex = getStepIndexInSection('budget', 'Income')
+  const incomeMayBeStale = (journeyData.staleSteps?.budget || []).includes(incomeStepIndex)
 
   const reviewIncome = () => {
-    goToSection('budget', getStepIndexInSection('budget', Income))
+    goToSection('budget', incomeStepIndex)
   }
 
   return (

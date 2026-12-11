@@ -13,7 +13,14 @@ const TAXES_WITHHELD_OPTIONS = [
   { value: false, label: 'No', description: 'I get the full amount and handle taxes myself' },
 ]
 
-const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
+const BONUS_OPTIONS = [
+  { value: true, label: 'Yes', description: 'Bonus, commission, or other irregular extra income' },
+  { value: false, label: 'No', description: 'Just my regular pay above' },
+]
+
+const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepIndexInSection }) => {
+  const isStale = (journeyData.staleSteps?.budget || [])
+    .includes(getStepIndexInSection('budget', 'Income'))
   const [frequency, setFrequency] = useState(journeyData.payFrequency || '')
   const [paycheckAmount, setPaycheckAmount] = useState(journeyData.paycheckAmount || 0)
   const [customPaycheck, setCustomPaycheck] = useState('')
@@ -30,6 +37,11 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
   // the same monthly figure.
   const [grossMode, setGrossMode] = useState(journeyData.grossIncomeEntryMode || 'salary')
   const [grossAmount, setGrossAmount] = useState(String(journeyData.grossIncomeEntryAmount || ''))
+  // A bonus is a windfall, not steady pay — kept separate from the paycheck
+  // questions above rather than folded into them. See getGrossMonthlyIncome
+  // in budgetMath.js for how it's used (and what it deliberately isn't).
+  const [hasBonusIncome, setHasBonusIncome] = useState(journeyData.hasBonusIncome ?? null)
+  const [annualBonusAmount, setAnnualBonusAmount] = useState(String(journeyData.annualBonusAmount || ''))
   const { isExiting, transitionTo } = useStepTransition()
 
   const displayPaycheck = customPaycheck || paycheckAmount
@@ -63,9 +75,8 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
       updateJourneyData('netIncomeSelfEmployed', afterTaxMonthly)
     }
 
-    // Snapshot so Retirement can tell if employment gets changed later
-    // without this step being revisited — see incomeConfirmedEmployment.
-    updateJourneyData('incomeConfirmedEmployment', journeyData.employment)
+    updateJourneyData('hasBonusIncome', hasBonusIncome)
+    updateJourneyData('annualBonusAmount', hasBonusIncome === true ? (Number(annualBonusAmount) || 0) : '')
 
     transitionTo(nextStep)
   }
@@ -88,6 +99,7 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
 
   const isComplete = frequency && taxesWithheld !== null && displayPaycheck > 0
     && (taxesWithheld === false || grossAmount !== '')
+    && hasBonusIncome !== null && (hasBonusIncome === false || annualBonusAmount !== '')
 
   return (
     <StepContainer
@@ -95,6 +107,13 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
       subtitle="Tell us about your pay schedule so we can calculate your monthly income"
       isExiting={isExiting}
     >
+
+      {isStale && (
+        <InfoBox
+          type="warning"
+          message="Your employment answer changed, so please confirm this again — your old answer was for a different situation."
+        />
+      )}
 
       {/* Pay Frequency */}
       <div className="mb-8">
@@ -238,6 +257,44 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
               </p>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Bonus / irregular extra income — kept separate from the steady pay
+          above rather than folded in: it doesn't change the monthly budget
+          leftover (that should only reflect money reliably there every
+          month), only the gross figure retirement contribution percentages
+          are set against. See getGrossMonthlyIncome in budgetMath.js. */}
+      {frequency && taxesWithheld !== null && displayPaycheck > 0 && (
+        <div className="mb-8 animate-fadeIn">
+          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-4">
+            Do you also get bonuses or other irregular extra income?
+          </label>
+
+          <OptionGrid
+            options={BONUS_OPTIONS}
+            selectedValue={hasBonusIncome}
+            onChange={setHasBonusIncome}
+          />
+
+          {hasBonusIncome === true && (
+            <div className="bg-primary-50 border-2 border-primary-300 rounded-xl p-4 mt-4 animate-fadeIn">
+              <label className="block text-sm font-semibold text-primary-700 mb-2">
+                Roughly how much per year (before taxes), on average?
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-xl sm:text-2xl font-bold text-primary-700">$</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="5000"
+                  value={annualBonusAmount}
+                  onChange={(e) => setAnnualBonusAmount(e.target.value.replace(/[^\d]/g, ''))}
+                  className="flex-1 min-w-0 text-xl sm:text-2xl font-bold p-2 border-2 border-primary-300 rounded-lg focus:border-accent-green-600 focus:outline-none bg-white"
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
 

@@ -73,7 +73,7 @@ export default function HeroPlaneFlight({
         <path
           d={FLIGHT_PATH}
           fill="none"
-          stroke="#97A395"
+          stroke="var(--canvas-subtle)"
           strokeOpacity={0.5}
           strokeWidth={4}
           strokeLinecap="round"
@@ -84,8 +84,8 @@ export default function HeroPlaneFlight({
       <g className="hero-plane-fly">
         <g
           transform={`scale(${planeScale}) rotate(15.46) translate(-85 -600)`}
-          fill="#85BC97"
-          stroke="#85BC97"
+          fill="var(--hero-plane)"
+          stroke="var(--hero-plane)"
           strokeWidth={11}
           strokeLinejoin="round"
           fillRule="evenodd"

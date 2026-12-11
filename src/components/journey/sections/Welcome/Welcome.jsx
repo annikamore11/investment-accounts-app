@@ -32,11 +32,11 @@ const Welcome = ({ nextStep }) => {
         isExiting ? '-translate-x-full opacity-0' : 'translate-x-0 opacity-100'
       }`}>
         <div className="text-center mb-8">
-          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-primary-100 mb-3 animate-fadeIn px-2">
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold text-canvas-heading mb-3 animate-fadeIn px-2">
             Let&apos;s build your plan
           </h1>
 
-          <p className="text-base sm:text-lg text-primary-200 max-w-2xl mx-auto animate-fadeIn px-4" style={{ animationDelay: '0.2s' }}>
+          <p className="text-base sm:text-lg text-canvas-text max-w-2xl mx-auto animate-fadeIn px-4" style={{ animationDelay: '0.2s' }}>
             Tell us your income and expenses — we&apos;ll show you exactly what to do with what&apos;s left over, in order.
           </p>
         </div>

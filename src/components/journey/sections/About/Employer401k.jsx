@@ -9,9 +9,11 @@ import InfoBox from '@/components/ui/InfoBox'
 import useStepTransition from '@/hooks/useStepTransition'
 import { clearEmployer401kFields } from '@/utils/retirementMath'
 
-const Employer401k = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
+const Employer401k = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepIndexInSection }) => {
   const [has401k, setHas401k] = useState(journeyData.hasEmployer401k ?? null)
   const { isExiting, transitionTo } = useStepTransition()
+  const isStale = (journeyData.staleSteps?.aboutYou || [])
+    .includes(getStepIndexInSection('aboutYou', 'Employer 401(k)'))
 
   const handleNext = () => {
     updateJourneyData('hasEmployer401k', has401k)
@@ -30,6 +32,13 @@ const Employer401k = ({ journeyData, updateJourneyData, nextStep, prevStep }) =>
       subtitle="Does your employer offer a 401(k) or 403(b) retirement plan?"
       isExiting={isExiting}
     >
+      {isStale && (
+        <InfoBox
+          type="warning"
+          message="Your employment answer changed, so this needs a fresh answer — your old one was for a different situation."
+        />
+      )}
+
       <InfoBox
         type="why"
         message="If your employer offers a 401(k) or 403(b), especially with matching contributions, it's often the best place to start investing."

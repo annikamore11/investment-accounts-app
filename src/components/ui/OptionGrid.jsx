@@ -1,80 +1,74 @@
 'use client'
 
-import { Check } from 'lucide-react'
+import { useId } from 'react'
 
 /**
- * Standardized option grid for selection patterns
- * Supports single and multi-column layouts with icons
+ * A choice between options, as a real radio group.
+ *
+ * Two per row by default, as every step that doesn't say otherwise was
+ * written to expect — a yes/no question laid out as two stacked
+ * full-width bars reads as a list of unrelated things rather than as one
+ * either/or. Steps with longer option copy pass `columns={1}`; short
+ * brackets pass 3 or 4.
+ *
+ * The selected state is carried by a filled radio dot and a border, never
+ * by colour alone, and the whole row is the label — so the hit target is
+ * the row, not a 20px circle.
  */
 export default function OptionGrid({
   options = [],
   selectedValue,
   onChange,
-  columns = 2, // Number of columns on larger screens
+  columns = 2,
   className = '',
   groupLabel,
 }) {
-const gridClasses = {
-  1: 'grid-cols-1',
-  2: 'grid-cols-1 sm:grid-cols-2',
-  3: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3',
-  4: 'grid-cols-1 sm:grid-cols-2 md:grid-cols-4'
-}
+  const gridClass = {
+    1: 'grid-cols-1',
+    2: 'grid-cols-1 sm:grid-cols-2',
+    3: 'grid-cols-1 sm:grid-cols-3',
+    4: 'grid-cols-2 sm:grid-cols-4',
+  }[columns] || 'grid-cols-1'
 
-const gridClass = gridClasses[columns] || 'grid-cols-1 sm:grid-cols-2'
+  // Every grid gets its own radio name. Deriving it from the label looked
+  // fine until two grids on one step both had no label (the Income step
+  // asks about withholding and about bonuses) — they then shared one HTML
+  // radio group, so answering the second question silently unchecked the
+  // first, and the browser's one-per-name rule fought React's controlled
+  // `checked` until neither would stay selected.
+  const name = useId()
 
+  // max-w-3xl rather than filling the card: a row that runs the full
+  // width of a desktop page puts the radio and a three-word label at
+  // opposite ends of the screen, and makes a description line too long to
+  // read comfortably.
   return (
-    <div
-      className={`grid ${gridClass} gap-4 mb-8 ${className}`}
-      role="radiogroup"
-      aria-label={groupLabel}
-    >
-      {options.map((option) => {
-        const isSelected = selectedValue === option.value
-
-        return (
-          <button
-            key={option.value}
-            onClick={() => onChange(option.value)}
-            role="radio"
-            aria-checked={isSelected}
-            className={`
-              relative px-4 sm:px-5 py-4 rounded-lg border-2 transition-all duration-300 text-left
-              ${isSelected
-                ? 'border-accent-green-600 bg-accent-green-50 shadow-lg scale-105'
-                : 'border-primary-400 hover:border-primary-600 bg-primary-50 hover:bg-white hover:shadow-md hover:scale-102'
-              }
-            `}
-          >
-            {/* Selection state is never color alone: a checkmark badge marks
-                the selected option too. */}
-            {isSelected && (
-              <span className="absolute top-2.5 right-2.5 grid h-5 w-5 place-items-center rounded-full bg-accent-green-600 text-white">
-                <Check className="w-3 h-3" strokeWidth={3} />
-              </span>
-            )}
-
-            {/* Option Icon (if provided) */}
-            {option.icon && (
-              <div className={`mb-3 flex justify-center ${isSelected ? 'text-accent-green-700' : 'text-primary-700'}`}>
-                {option.icon}
-              </div>
-            )}
-
-            {/* Option Label */}
-            <div className={`font-semibold text-base sm:text-lg pr-6 ${isSelected ? 'text-accent-green-900' : 'text-primary-900'}`}>
-              {option.label}
-            </div>
-
-            {/* Option Description (if provided) */}
+    <div role="radiogroup" aria-label={groupLabel} className={`grid max-w-3xl gap-3 ${gridClass} ${className}`}>
+      {options.map((option) => (
+        <label
+          key={String(option.value)}
+          className="flex cursor-pointer items-start gap-3.5 rounded-xl border-2 border-primary-200 bg-white p-4 transition-colors hover:border-primary-300 has-[:checked]:border-accent-green-600 has-[:checked]:bg-accent-green-50"
+        >
+          <input
+            type="radio"
+            name={name}
+            className="peer sr-only"
+            checked={selectedValue === option.value}
+            onChange={() => onChange(option.value)}
+          />
+          <span
+            aria-hidden="true"
+            className="mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 border-primary-400 bg-white transition-all peer-checked:border-[7px] peer-checked:border-accent-green-600 peer-focus-visible:ring-2 peer-focus-visible:ring-accent-green-600 peer-focus-visible:ring-offset-2"
+          />
+          <span className="min-w-0">
+            {option.icon && <span className="mb-2 block text-primary-700">{option.icon}</span>}
+            <span className="block text-[15px] font-bold leading-snug text-primary-900">{option.label}</span>
             {option.description && (
-              <p className={`mt-2 text-xs sm:text-sm ${isSelected ? 'text-accent-green-700' : 'text-primary-700'}`}>
-                {option.description}
-              </p>
+              <span className="mt-1 block text-sm leading-relaxed text-primary-600">{option.description}</span>
             )}
-          </button>
-        )
-      })}
+          </span>
+        </label>
+      ))}
     </div>
   )
 }

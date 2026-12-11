@@ -1,12 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import { TrendingUp, Shield, CheckCircle, Edit2, DollarSign, Target, Building2 } from 'lucide-react'
+import { TrendingUp, CheckCircle, Edit2, DollarSign, Target } from 'lucide-react'
 import StepNavigation from '@/components/ui/StepNavigation'
 import InfoBox from '@/components/ui/InfoBox'
 import OptionGrid from '@/components/ui/OptionGrid'
 import useStepTransition from '@/hooks/useStepTransition'
-import { ACCOUNT_TYPES, EXISTING_ACCOUNT_TYPES, FIDELITY, accountTypeLabel } from './accountTypes'
+import { EXISTING_ACCOUNT_TYPES, accountTypeLabel } from './accountTypes'
 import { getTotalExpenses } from '@/utils/budgetMath'
 
 const digitsOnly = (value) => value.replace(/[^\d]/g, '')
@@ -294,24 +294,13 @@ const SaveCancel = ({ onSave, onCancel }) => (
 const PlannedFundSummary = ({ journeyData, updateJourneyData }) => {
   const goal = journeyData.emergencyFundGoal || 0
   const current = journeyData.emergencyFundCurrentAmount || 0
-  const accountType = journeyData.emergencyFundAccountType || 'money-market'
-  const institution = journeyData.emergencyFundInstitution || FIDELITY
   const progress = goal > 0 ? Math.min((current / goal) * 100, 100) : 0
 
-  const [editing, setEditing] = useState(null) // 'institution' | 'accountType' | 'amount' | null
-  const [institutionDraft, setInstitutionDraft] = useState(institution)
+  const [editing, setEditing] = useState(null) // 'amount' | null
   const [amountDraft, setAmountDraft] = useState(String(current))
 
-  const saveInstitution = () => {
-    updateJourneyData('emergencyFundInstitution', institutionDraft)
-    setEditing(null)
-  }
   const saveAmount = () => {
     updateJourneyData('emergencyFundCurrentAmount', parseFloat(amountDraft) || 0)
-    setEditing(null)
-  }
-  const chooseAccountType = (value) => {
-    updateJourneyData('emergencyFundAccountType', value)
     setEditing(null)
   }
 
@@ -322,6 +311,12 @@ const PlannedFundSummary = ({ journeyData, updateJourneyData }) => {
         <p className="text-sm text-primary-600 mt-1">Review your emergency fund plan below</p>
       </div>
 
+      {/* No institution or account type shown here — nothing's actually
+          been opened yet, so stating one as a fact (it used to default to
+          "Fidelity" / "SPAXX") would misrepresent an account that doesn't
+          exist. Where to open it is a recommendation, not a status, so it
+          lives on the Emergency Fund dashboard page instead (see
+          EmergencyFundTopicPage.jsx), once the whole journey is done. */}
       <InfoBox
         type="why"
         message="Once you finish your full journey, we'll walk you through opening this account using your real numbers."
@@ -329,54 +324,6 @@ const PlannedFundSummary = ({ journeyData, updateJourneyData }) => {
       />
 
       <div className="space-y-1 mb-8">
-        <SummaryRow icon={Building2} label="Financial Institution">
-          {editing === 'institution' ? (
-            <div className="space-y-2">
-              <input
-                type="text"
-                placeholder="Enter institution name"
-                value={institutionDraft}
-                onChange={(e) => setInstitutionDraft(e.target.value)}
-                className="w-full p-2 border-2 border-amber-300 rounded-lg focus:border-amber-600 focus:outline-none"
-              />
-              <SaveCancel onSave={saveInstitution} onCancel={() => { setInstitutionDraft(institution); setEditing(null) }} />
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-primary-900 text-base md:text-lg font-semibold">{institution}</span>
-              <EditButton onClick={() => setEditing('institution')} title="Change institution" />
-            </div>
-          )}
-        </SummaryRow>
-
-        <SummaryRow icon={Shield} label="Account Type">
-          {editing === 'accountType' ? (
-            <div className="space-y-2">
-              {ACCOUNT_TYPES.map((t) => (
-                <button
-                  key={t.value}
-                  onClick={() => chooseAccountType(t.value)}
-                  className={`block w-full text-left px-3 py-2 rounded border-2 font-semibold text-primary-900 ${
-                    t.value === accountType
-                      ? 'border-accent-green-600 bg-accent-green-50 hover:bg-accent-green-100'
-                      : 'border-primary-300 hover:border-primary-400 hover:bg-primary-50'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-              <button onClick={() => setEditing(null)} className="text-sm text-primary-600 hover:text-primary-800">
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-primary-900 text-base md:text-lg font-semibold">{accountTypeLabel(accountType)}</span>
-              <EditButton onClick={() => setEditing('accountType')} title="Change account type" />
-            </div>
-          )}
-        </SummaryRow>
-
         <SummaryRow icon={Target} label="Goal Amount">
           <div className="text-primary-900 text-base md:text-lg font-semibold">${goal.toLocaleString()}</div>
           <div className="text-sm text-primary-600 mt-1">

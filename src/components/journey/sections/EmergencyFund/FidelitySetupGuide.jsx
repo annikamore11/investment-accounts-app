@@ -192,6 +192,12 @@ const Dismissible = ({ onDismiss, className, children }) => (
 
 const FidelitySetupGuide = ({ journeyData, nextStep, prevStep }) => {
   const { isExiting, transitionTo } = useStepTransition()
+  // No nextStep means this isn't a journey step right now — it's open as a
+  // page of its topic section from Home (see GuidePage.jsx), where there's
+  // no next section to continue to and no wizard to slide between. It
+  // fills that page's container and drops the journey's own Back/Continue
+  // footer; the sub-step arrows below still work.
+  const embedded = !nextStep
   const [stepIndex, setStepIndex] = useState(0)
   const [showBankNotice, setShowBankNotice] = useState(true)
   // Purely a personal tracking aid for the "what to gather" checklist —
@@ -222,15 +228,19 @@ const FidelitySetupGuide = ({ journeyData, nextStep, prevStep }) => {
 
   return (
     <div
-      className={`w-full max-w-4xl mx-auto px-4 md:px-0 transition-all duration-500 ${
-        isExiting ? '-translate-x-full opacity-0' : 'translate-x-0 opacity-100'
-      }`}
+      className={
+        embedded
+          ? 'w-full'
+          : `w-full max-w-4xl mx-auto px-4 md:px-0 transition-all duration-500 ${
+              isExiting ? '-translate-x-full opacity-0' : 'translate-x-0 opacity-100'
+            }`
+      }
     >
-      <div className="text-center mt-10 mb-6 lg:mb-10">
-        <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold text-primary-100 mb-3">
+      <div className={embedded ? 'mb-6' : 'text-center mt-10 mb-6 lg:mb-10'}>
+        <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold text-canvas-heading mb-3">
           {isMovingExisting ? 'Move Your Emergency Fund to Fidelity' : 'Fidelity Setup Guide'}
         </h1>
-        <p className="text-base md:text-lg text-primary-200 max-w-4xl mx-auto">
+        <p className={`text-base md:text-lg text-canvas-text ${embedded ? '' : 'max-w-4xl mx-auto'}`}>
           {isMovingExisting
             ? `${steps.length} simple steps to move your emergency fund to Fidelity`
             : `${steps.length} simple steps to get your emergency fund earning interest`}
@@ -303,7 +313,7 @@ const FidelitySetupGuide = ({ journeyData, nextStep, prevStep }) => {
                         />
                         <span
                           className={`text-sm md:text-base transition-colors ${
-                            checked ? 'text-primary-400 line-through' : 'text-primary-700'
+                            checked ? 'text-canvas-subtle line-through' : 'text-primary-700'
                           }`}
                         >
                           {instruction}
@@ -343,7 +353,7 @@ const FidelitySetupGuide = ({ journeyData, nextStep, prevStep }) => {
           <button
             onClick={() => setStepIndex(i => i - 1)}
             disabled={isFirst}
-            className="flex items-center space-x-2 px-4 py-2 rounded-lg transition-colors bg-primary-300 hover:bg-primary-400 text-primary-700 disabled:bg-primary-200 disabled:text-primary-400 disabled:cursor-not-allowed"
+            className="flex items-center space-x-2 px-4 py-2 rounded-lg transition-colors bg-primary-300 hover:bg-primary-400 text-primary-700 disabled:bg-primary-200 disabled:text-canvas-subtle disabled:cursor-not-allowed"
           >
             <ChevronLeft className="w-5 h-5" />
             <span className="hidden md:inline">Previous</span>
@@ -365,7 +375,7 @@ const FidelitySetupGuide = ({ journeyData, nextStep, prevStep }) => {
           <button
             onClick={() => setStepIndex(i => i + 1)}
             disabled={isLast}
-            className="flex items-center space-x-2 px-4 py-2 rounded-lg font-semibold transition-colors bg-accent-green-600 hover:bg-accent-green-700 text-white disabled:bg-primary-200 disabled:text-primary-400 disabled:cursor-not-allowed"
+            className="flex items-center space-x-2 px-4 py-2 rounded-lg font-semibold transition-colors bg-accent-green-600 hover:bg-accent-green-700 text-white disabled:bg-primary-200 disabled:text-canvas-subtle disabled:cursor-not-allowed"
           >
             <span className="hidden md:inline">Next</span>
             <ChevronRight className="w-5 h-5" />
@@ -378,12 +388,14 @@ const FidelitySetupGuide = ({ journeyData, nextStep, prevStep }) => {
           </p>
         </div>
 
-        <StepNavigation
-          onBack={prevStep}
-          onNext={() => transitionTo(nextStep)}
-          isExiting={isExiting}
-          nextLabel="Continue to Next Section →"
-        />
+        {!embedded && (
+          <StepNavigation
+            onBack={prevStep}
+            onNext={() => transitionTo(nextStep)}
+            isExiting={isExiting}
+            nextLabel="Continue to Next Section →"
+          />
+        )}
       </div>
     </div>
   )

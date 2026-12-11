@@ -42,36 +42,34 @@ const Reveal = ({ children, className = '', delayMs = 0 }) => {
 }
 
 // Types `text` in one character at a time with a blinking cursor that
-// disappears once typing finishes, in the style of lincolnproject.us's
-// hero. Driven by `playKey` so it restarts in lockstep with the hero flight
-// animation every time the hero scrolls back into view, rather than only
-// once on first load. Respects prefers-reduced-motion by rendering the
-// full text immediately instead of animating it in.
-const TypewriterText = ({ text, playKey, startDelayMs = 0, speedMs = 16, onComplete }) => {
+// disappears once typing finishes. The hero remounts it on each replay.
+const TypewriterText = ({ text, startDelayMs = 0, speedMs = 16, onComplete }) => {
   const [charCount, setCharCount] = useState(0)
-  const intervalRef = useRef(null)
-  // Stashed in a ref so a caller passing a fresh arrow function each render
-  // doesn't restart the typing effect below — only text/playKey/timing should.
   const onCompleteRef = useRef(onComplete)
-  onCompleteRef.current = onComplete
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete
+  }, [onComplete])
 
   useEffect(() => {
     const prefersReducedMotion =
       typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (prefersReducedMotion) {
-      setCharCount(text.length)
-      onCompleteRef.current?.()
-      return
+      const complete = setTimeout(() => {
+        setCharCount(text.length)
+        onCompleteRef.current?.()
+      }, 0)
+      return () => clearTimeout(complete)
     }
 
-    setCharCount(0)
     let typed = 0
+    let interval
     const startTimeout = setTimeout(() => {
-      intervalRef.current = setInterval(() => {
+      interval = setInterval(() => {
         typed += 1
         setCharCount(typed)
         if (typed >= text.length) {
-          clearInterval(intervalRef.current)
+          clearInterval(interval)
           onCompleteRef.current?.()
         }
       }, speedMs)
@@ -79,9 +77,9 @@ const TypewriterText = ({ text, playKey, startDelayMs = 0, speedMs = 16, onCompl
 
     return () => {
       clearTimeout(startTimeout)
-      clearInterval(intervalRef.current)
+      clearInterval(interval)
     }
-  }, [text, playKey, startDelayMs, speedMs])
+  }, [text, startDelayMs, speedMs])
 
   return (
     <span aria-hidden="true">
@@ -166,8 +164,7 @@ const FEATURES = [
 ]
 
 /**
- * The marketing pitch for a true cold visitor (no account, no guest
- * progress) — Home.jsx renders this instead of the returning-visitor
+ * The public landing page — Home.jsx renders this instead of the signed-in
  * dashboard. Flight Path Waypoint world: forest/paper/amber, ClashGrotesk +
  * Gloock (reserved for stat numbers/divider titles only, never this page's
  * prose headlines), blunt radius, no gradients except the hero/CTA's own
@@ -175,26 +172,18 @@ const FEATURES = [
  */
 export default function MarketingLanding() {
   const [heroRef, flightPlayKey] = useReplayOnView()
-  // The plane used to launch alongside the headline, which read as too much
-  // happening at once. Now it waits offstage until "earning" finishes
-  // typing, so the hero plays as one beat at a time: headline, then flight.
-  // Reset whenever the hero replays (flightPlayKey bumps) so re-scrolling
-  // into view gets the same held-back plane instead of it launching
-  // immediately on the replay.
-  const [planeReady, setPlaneReady] = useState(false)
-  useEffect(() => {
-    setPlaneReady(false)
-  }, [flightPlayKey])
+  const [typedFlight, setTypedFlight] = useState(null)
+  const planeReady = typedFlight === flightPlayKey
 
   return (
     <div className="journey-theme">
       {/* ── Hero ── */}
       <section
         ref={heroRef}
-        className="relative dawn-background min-h-screen flex items-center pt-40 pb-16 overflow-hidden"
+        className="relative dawn-background min-h-screen flex items-center pt-28 pb-16 sm:pt-40 overflow-hidden"
       >
         {planeReady && <HeroPlaneFlight key={`desktop-flight-${flightPlayKey}`} />}
-        <div className="max-w-4xl mx-auto px-10 md:px-12 w-full">
+        <div className="max-w-4xl mx-auto px-6 sm:px-10 md:px-12 w-full">
           <div className="relative isolate">
             {/* Compact rendition of the same hero flight animation, sized for
                 a short wide strip instead of the full-bleed hero — the
@@ -233,31 +222,34 @@ export default function MarketingLanding() {
 
             <Reveal>
               <h1
-                className="text-4xl sm:text-5xl md:text-6xl font-bold text-primary-50 mb-7 sm:mb-6 leading-[1.15] sm:leading-[1.05]"
+                className="text-4xl sm:text-5xl md:text-6xl font-bold text-canvas-heading mb-7 sm:mb-6 leading-[1.15] sm:leading-[1.05]"
                 aria-label="From learning to earning."
               >
                 <span aria-hidden="true">
                   From learning to{' '}
-                  <span className="inline-block mr-1.5 font-display italic text-amber-400">
+                  <span className="inline-block mr-1.5 font-display italic text-canvas-accent">
                     <TypewriterText
+                      key={flightPlayKey}
                       text="earning"
-                      playKey={flightPlayKey}
                       startDelayMs={500}
                       speedMs={70}
-                      onComplete={() => setPlaneReady(true)}
+                      onComplete={() => setTypedFlight(flightPlayKey)}
                     />
                   </span>
                   .
                 </span>
               </h1>
-              <p className="max-w-xl text-primary-300 text-lg md:text-xl mb-10 sm:mb-8">
+              <p className="max-w-xl text-canvas-muted text-lg md:text-xl mb-5">
                 Simple, personalized to your numbers, and actually actionable. From retirement to savings,
                 we&apos;ll help you feel confident and get set up. Watch money start working for you.
+              </p>
+              <p className="max-w-xl text-canvas-heading font-medium mb-6">
+                FundJoi is completely free. Every tool, guide, and personalized plan is included.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-4">
                 <Link
-                  href="/journey"
+                  href="/login?mode=signup"
                   className="group inline-flex items-center justify-center gap-2 px-8 py-4 rounded-lg font-semibold bg-amber-500 text-primary-900 hover:bg-amber-600 transition-colors"
                 >
                   Get Started Free
@@ -305,18 +297,17 @@ export default function MarketingLanding() {
       {/* ── Final CTA ── */}
       <section className="dawn-background py-24 px-6">
         <Reveal className="max-w-2xl mx-auto text-center">
-          <h2 className="text-3xl md:text-4xl font-bold text-primary-50 mb-4">
+          <h2 className="text-3xl md:text-4xl font-bold text-canvas-heading mb-4">
             Ready to stop feeling overwhelmed and just get started?
           </h2>
-          <p className="text-lg text-primary-300 mb-8">
-            Takes about 10 minutes. No account needed to start — just your own
-            numbers, always private to you. Sign up later to save your plan.
+          <p className="text-lg text-canvas-muted mb-8">
+            Create a free account to start your Financial Flight Path and save your progress. No credit card required.
           </p>
           <Link
-            href="/journey"
+            href="/login?mode=signup&next=%2Fjourney"
             className="group inline-flex items-center justify-center gap-2 px-8 py-4 rounded-lg font-semibold bg-amber-500 text-primary-900 hover:bg-amber-600 transition-colors"
           >
-            Start Your Journey
+            Start Your Free Journey
             <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
           </Link>
         </Reveal>

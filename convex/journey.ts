@@ -1,5 +1,7 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
 import { mutation, query, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import schema from "./schema";
 
 // Bump this by hand whenever journeyData's shape changes in a way old saved
 // data won't match (a field rename/removal) — see the schemaVersion comment
@@ -16,16 +18,17 @@ export const CURRENT_SCHEMA_VERSION = 1;
 // or touch another user's journey.
 
 const getOwnJourney = async (ctx: QueryCtx) => {
-  const identity = await ctx.auth.getUserIdentity();
-  if (!identity) return null;
+  const userId = await getAuthUserId(ctx);
+  if (userId === null) return null;
   return ctx.db
     .query("journeys")
-    .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+    .withIndex("by_user", (q) => q.eq("userId", userId))
     .unique();
 };
 
 export const get = query({
   args: {},
+  returns: v.union(v.null(), schema.doc("journeys")),
   handler: async (ctx) => {
     return getOwnJourney(ctx);
   },
@@ -37,17 +40,18 @@ export const save = mutation({
     currentSection: v.string(),
     currentStep: v.number(),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Not authenticated");
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new Error("Not authenticated");
 
     const existing = await ctx.db
       .query("journeys")
-      .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+      .withIndex("by_user", (q) => q.eq("userId", userId))
       .unique();
 
     const record = {
-      userId: identity.subject,
+      userId,
       journeyData: args.journeyData,
       currentSection: args.currentSection,
       currentStep: args.currentStep,
@@ -60,13 +64,16 @@ export const save = mutation({
     } else {
       await ctx.db.insert("journeys", record);
     }
+    return null;
   },
 });
 
 export const remove = mutation({
   args: {},
+  returns: v.null(),
   handler: async (ctx) => {
     const existing = await getOwnJourney(ctx);
     if (existing) await ctx.db.delete(existing._id);
+    return null;
   },
 });

@@ -1,5 +1,133 @@
 @import 'tailwindcss';
 
+@custom-variant light (&:where([data-theme='light'], [data-theme='light'] *));
+
+@theme inline {
+  --color-canvas-heading: var(--canvas-heading);
+  --color-canvas-text: var(--canvas-text);
+  --color-canvas-muted: var(--canvas-muted);
+  --color-canvas-subtle: var(--canvas-subtle);
+  --color-canvas-accent: var(--canvas-accent);
+  --color-canvas-highlight: var(--canvas-highlight);
+  --color-canvas-success: var(--canvas-success);
+  --color-chrome: var(--chrome);
+  --color-chrome-panel: var(--chrome-panel);
+  --color-chrome-border: var(--chrome-border);
+  --color-chrome-hover: var(--chrome-hover);
+  --color-rail: var(--rail);
+  --color-rail-border: var(--rail-border);
+  --color-chart-in: var(--chart-in);
+  --color-chart-out: var(--chart-out);
+  --color-chart-over: var(--chart-over);
+  --color-chart-track: var(--chart-track);
+  --color-chart-housing: var(--chart-housing);
+  --color-chart-transport: var(--chart-transport);
+  --color-chart-food: var(--chart-food);
+  --color-chart-debt: var(--chart-debt);
+  --color-chart-rest: var(--chart-rest);
+}
+
+/* Data-viz marks (BudgetDashboard.jsx). Only four values, and they are not
+   free choices — they were run through the palette validator against the
+   white card surface (.card is white in both appearances, so one set
+   serves both) and every check passes:
+
+     in #1F6FA3 ↔ out #AC7515   protan ΔE 20.6 · normal ΔE 24.6
+     in #1F6FA3 ↔ over #B4432A  protan ΔE 18.1 · normal ΔE 25.5
+
+   The blue matters: "money in" used to be drawn in forest green against a
+   rust overspend, which is ΔE 4.2 under protanopia — the single most
+   common colour-vision deficiency could not tell saving from overspending,
+   the one distinction this page exists to make. Blue-vs-warm separates for
+   everyone. Surplus/deficit itself is never carried by hue alone either:
+   the hero states it in words with an icon.
+   Re-validate with the dataviz skill's validate_palette.js before changing
+   any of these. */
+:root {
+  --chart-in: #1F6FA3;
+  --chart-out: #AC7515;
+  --chart-over: #B4432A;
+  --chart-track: #E2E8E0;
+
+  /* Spending categories. Validated as an ordered set — worst adjacent pair
+     ΔE 11.5 (protan), 17.9 (normal vision), every slot inside the
+     lightness band and over 3:1 on white. Each hue belongs to a *category*,
+     never to a rank, so a category never changes colour when the amounts
+     move. Five is the cap that keeps those margins, so the smaller tail
+     (utilities, insurance, anything else) shares the neutral "rest" grey in
+     the bar while the list below still itemises each one by name. The grey
+     is deliberately low-chroma — it's the de-emphasis slot, not a hue that
+     failed to be colourful. */
+  --chart-housing: #1F6FA3;
+  --chart-transport: #148F7D;
+  --chart-food: #AC7515;
+  --chart-debt: #6B3FA0;
+  --chart-rest: #8A9490;
+}
+
+/* Page backgrounds and their foregrounds change together. Paper cards and
+   filled buttons use the same brand palette in both appearances. */
+:root {
+  --page-background: #09090b;
+  --page-scrollbar-track: #18181b;
+  --page-scrollbar-thumb: #4b5563;
+  --page-scrollbar-hover: #6b7280;
+  --journey-scrollbar-track: #161c17;
+  --journey-scrollbar-thumb: #6b7a6c;
+  --journey-scrollbar-hover: #97a395;
+  --journey-ground: #101a14;
+  --journey-gradient: linear-gradient(180deg, #0d1610 0%, #142a1f 45%, #1b3a29 100%);
+  --dawn-ground: #14200f;
+  --dawn-gradient: linear-gradient(180deg, #0d1610 0%, #1b3a29 35%, #3a3012 68%, #5c4416 100%);
+  --canvas-heading: #f8faf7;
+  --canvas-text: #e2e8e0;
+  --canvas-muted: #c7d1c4;
+  --canvas-subtle: #97a395;
+  --canvas-accent: #f3b720;
+  --canvas-highlight: #f5dc8a;
+  --canvas-success: #68b58c;
+  --chrome: #161c17;
+  --chrome-panel: #212922;
+  --chrome-border: #4a574b;
+  --chrome-hover: rgb(248 250 247 / 0.10);
+  --rail: #0e2a1c;
+  --rail-border: #1b4732;
+  --brand-logo-brightness: 1;
+  --hero-plane: #85bc97;
+}
+
+:root[data-theme='light'] {
+  --page-background: #f8faf7;
+  --page-scrollbar-track: #eef4ed;
+  --page-scrollbar-thumb: #8d9d8e;
+  --page-scrollbar-hover: #607362;
+  --journey-scrollbar-track: var(--page-scrollbar-track);
+  --journey-scrollbar-thumb: var(--page-scrollbar-thumb);
+  --journey-scrollbar-hover: var(--page-scrollbar-hover);
+  --journey-ground: #f5f8f3;
+  --journey-gradient: linear-gradient(180deg, #f8faf7 0%, #eef5ee 55%, #e3efe6 100%);
+  --dawn-ground: #f8faf7;
+  --dawn-gradient: linear-gradient(180deg, #f8faf7 0%, #eaf4ed 35%, #f9f2df 100%);
+  --canvas-heading: #161c17;
+  --canvas-text: #273a2c;
+  --canvas-muted: #3e5545;
+  --canvas-subtle: #516556;
+  --canvas-accent: #815507;
+  --canvas-highlight: #745006;
+  --canvas-success: #245a41;
+  --chrome: #f8faf7;
+  --chrome-panel: #fff;
+  --chrome-border: #c7d1c4;
+  --chrome-hover: #e2ebe1;
+  --rail: #eef5ee;
+  --rail-border: #c7d1c4;
+  --brand-logo-brightness: 0.42;
+  --hero-plane: #2f6b4f;
+}
+
+.brand-logo {
+  filter: brightness(var(--brand-logo-brightness));
+}
 
 @theme {
   /* Gray - Primary */
@@ -184,7 +312,7 @@
    main scroll pane's own edge. */
 .journey-theme {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-primary-500) var(--color-primary-900);
+  scrollbar-color: var(--journey-scrollbar-thumb) var(--journey-scrollbar-track);
 }
 
 .journey-theme ::-webkit-scrollbar {
@@ -193,17 +321,17 @@
 }
 
 .journey-theme ::-webkit-scrollbar-track {
-  background: var(--color-primary-900);
+  background: var(--journey-scrollbar-track);
 }
 
 .journey-theme ::-webkit-scrollbar-thumb {
-  background-color: var(--color-primary-500);
+  background-color: var(--journey-scrollbar-thumb);
   border-radius: 9999px;
-  border: 2px solid var(--color-primary-900);
+  border: 2px solid var(--journey-scrollbar-track);
 }
 
 .journey-theme ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--color-primary-400);
+  background-color: var(--journey-scrollbar-hover);
 }
 
 
@@ -327,11 +455,7 @@
 }
 
 
-/* Journey-only ambient background: a dark forest gradient (deliberately not
-   the marketing static-background's near-black-to-gray gradient, which stays
-   reserved for Home/Login) so the always-visible waypoint rail and light
-   content cards read as "flight at dusk," matching the Flight Path Waypoint
-   direction contract's OWN-WORLD. */
+/* Ambient background for the signed-in app and onboarding. */
 .journey-background {
   /* No position here: this class is applied alongside Tailwind position
      utilities (fixed / absolute / static) on different elements. Because
@@ -340,39 +464,14 @@
      that silently turned the sidebar's `absolute` into `relative` and the
      fixed backdrop into a zero-height flow element, pushing all real
      content off-screen. */
-  background-color: #101a14;
-  background-image: linear-gradient(
-    180deg,
-    #0d1610 0%,
-    #142a1f 45%,
-    #1b3a29 100%
-  );
+  background-color: var(--journey-ground);
+  background-image: var(--journey-gradient);
 }
 
-/* Landing-only hero/CTA background: the marketing page is a Persuade
-   surface for a cold, possibly anxious first-time visitor, not the focused
-   in-product wizard .journey-background serves — so its two dark sections
-   go warmer: a dawn/golden-hour gradient reading as "the plane taking off
-   into sunrise" instead of the wizard's cooler "flight at dusk." Same
-   forest floor as .journey-background at the top so scroll transitions from
-   the light `primary-50` sections stay tonally connected, warming into a
-   bronze/amber horizon rather than staying green-to-black. Every stop is
-   capped dark enough (all under ~0.08 relative luminance) that primary-50
-   text keeps AA contrast (8.5:1+) at any scroll position in either the
-   full-height hero or the shorter final-CTA section — this reads as dusk's
-   warm counterpart, not a pale, low-contrast sunrise. Deliberately its own
-   class, not merged into .journey-background, so the in-product journey
-   keeps its calmer, darker ambient and this warmth stays specific to the
-   "we're glad you're here" moment. */
+/* Warmer background for the landing page, sign-in, and account settings. */
 .dawn-background {
-  background-color: #14200f;
-  background-image: linear-gradient(
-    180deg,
-    #0d1610 0%,
-    #1b3a29 35%,
-    #3a3012 68%,
-    #5c4416 100%
-  );
+  background-color: var(--dawn-ground);
+  background-image: var(--dawn-gradient);
 }
 
 .money-image-background {
@@ -749,6 +848,53 @@
   }
 }
 
+/* CompletionReveal.jsx: the flight-status badge landing at the end of the
+   reveal — pops from slightly small up past 100% and settles back down,
+   same one-overshoot-then-settle shape as the hero plane's loop, so it
+   reads as something that arrived rather than something that faded in. */
+@keyframes tierUnlockPop {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.6;
+  }
+  60% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.tier-unlock-pop {
+  animation: tierUnlockPop 0.4s ease-out forwards;
+}
+
+/* CompletionReveal.jsx: one banner per step the person has ALREADY
+   finished, landing one after another while the plan is still
+   "generating" — Duolingo's achievement-toast grammar, so it flies in
+   from the side and overshoots once instead of fading up in place. The
+   stagger between banners lives in the component, not here, because it
+   depends on how many the person actually earned. */
+@keyframes achievementBannerIn {
+  0% {
+    opacity: 0;
+    transform: translateX(-28px) scale(0.94);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(0) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.achievement-banner-in {
+  animation: achievementBannerIn 0.45s ease-out forwards;
+}
 
 
 
@@ -766,7 +912,7 @@
   html, body {
     overflow-x: hidden;
     max-width: 100%;
-    background-color: #09090b;
+    background-color: var(--page-background);
     overflow-y: scroll;
     /* Match the themed scrollbar below (.journey-theme) — without this,
        the page-level scrollbar (html/body's own, used on the landing page
@@ -776,7 +922,7 @@
        near-black background instead of the same scrollbar just being
        themed. */
     scrollbar-width: thin;
-    scrollbar-color: #4b5563 #18181b;
+    scrollbar-color: var(--page-scrollbar-thumb) var(--page-scrollbar-track);
   }
 
   html::-webkit-scrollbar,
@@ -787,19 +933,19 @@
 
   html::-webkit-scrollbar-track,
   body::-webkit-scrollbar-track {
-    background: #18181b;
+    background: var(--page-scrollbar-track);
   }
 
   html::-webkit-scrollbar-thumb,
   body::-webkit-scrollbar-thumb {
-    background-color: #4b5563;
+    background-color: var(--page-scrollbar-thumb);
     border-radius: 9999px;
-    border: 2px solid #18181b;
+    border: 2px solid var(--page-scrollbar-track);
   }
 
   html::-webkit-scrollbar-thumb:hover,
   body::-webkit-scrollbar-thumb:hover {
-    background-color: #6b7280;
+    background-color: var(--page-scrollbar-hover);
   }
 
   body {

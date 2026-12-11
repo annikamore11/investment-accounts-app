@@ -1,13 +1,15 @@
-import { welcomeConfig } from './Welcome'
-import { aboutConfig } from './About'
 import { budgetConfig } from './BudgetIncome'
 import { emergencyFundConfig } from './EmergencyFund'
 import { retirementConfig } from './Retirement'
 import { investingConfig } from './Investing'
 
+// Four sections, no Welcome pitch and no About You quiz. Each one is now
+// its own onboarding, run from its own page in the app rather than from a
+// separate 22-screen wizard up front — see utils/sectionFlow.js for the
+// order they open in. These ids are also the topic-page ids (see
+// TOPIC_LABELS in utils/flightPlan.js): a section and its page are the
+// same place, in two states.
 export const SECTION_CONFIGS = [
-  welcomeConfig,
-  aboutConfig,
   budgetConfig,
   emergencyFundConfig,
   retirementConfig,
@@ -20,13 +22,15 @@ const emptyPerSection = (value) => Object.fromEntries(SECTION_IDS.map(id => [id,
 // Every field a step component writes via updateJourneyData. Persisted as-is
 // to Convex / localStorage, so keys here are part of the saved-data contract.
 export const INITIAL_JOURNEY_DATA = {
-  // About You
+  // Budget & Income — work and age open the section, since they decide
+  // which later questions get asked at all.
   employment: '',
   hasEmployer401k: null,
   age: '',
+  // Asked in the Emergency Fund section, which is the only thing that
+  // uses it.
   bankType: '',
 
-  // Expenses & Income
   needsExpenseHelp: null,
   monthlyExpenses: '',
   expenseBreakdown: {},
@@ -49,10 +53,11 @@ export const INITIAL_JOURNEY_DATA = {
   // user; grossMonthlyIncome is the field everything else reads.
   grossIncomeEntryMode: '',
   grossIncomeEntryAmount: '',
-  // Snapshot of `employment` as of the last time the Income step was
-  // completed — lets Retirement's intro step detect that employment was
-  // changed since without re-deriving history. See Retirement/OpeningPage.jsx.
-  incomeConfirmedEmployment: null,
+  // A bonus is a windfall, not steady pay — deliberately kept out of
+  // monthlyIncome/the leftover calc (see getAnnualBonusMonthlyEquivalent in
+  // budgetMath.js) and surfaced instead as its own Flight Plan action.
+  hasBonusIncome: null,
+  annualBonusAmount: '',
   hasDebt: null,
   debts: [], // [{ name, balance, apr, minPayment }]
 
@@ -116,6 +121,23 @@ export const INITIAL_JOURNEY_DATA = {
   lastStepInSection: emptyPerSection(() => 0),
   sectionCompletion: emptyPerSection(() => false),
   completedSteps: emptyPerSection(() => []),
+  // Steps that were completed, then had their answers invalidated by a
+  // change somewhere earlier (e.g. Income after an employment switch) —
+  // distinct from a step that was simply never visited, so the sidebar can
+  // flag it as needing attention rather than just "not done yet". Cleared
+  // automatically once the step is completed again (see nextStep in
+  // JourneyFlow.jsx).
+  staleSteps: emptyPerSection(() => []),
+  // Steps someone chose to pass on with "I don't know yet" — a question
+  // we still want an answer to, but never a reason to hold up the rest of
+  // the product. A section finishes with skipped steps in it; it just
+  // isn't *complete*, and anything computed from the hole is an estimate.
+  // See utils/sectionFlow.js.
+  skippedSteps: emptyPerSection(() => []),
+  // Flight Plan tier ids (see flightPlan.js) that have already gotten their
+  // one-time "tier complete" celebration on the dashboard, so finishing one
+  // doesn't re-celebrate it on every later visit.
+  celebratedTierIds: [],
 }
 
 // Each section's getSteps(journeyData) returns [{ name, Component }] so the
@@ -129,9 +151,12 @@ export const getSectionCompletion = (section, journeyData) => {
   const steps = getSectionSteps(section, journeyData)
   const completedSteps = (journeyData.completedSteps?.[section.id] || [])
     .filter(i => i < steps.length)
+  const staleSteps = (journeyData.staleSteps?.[section.id] || [])
+    .filter(i => i < steps.length)
   return {
     steps,
     completedSteps,
+    staleSteps,
     isFullyCompleted: steps.length > 0 && completedSteps.length === steps.length,
   }
 }

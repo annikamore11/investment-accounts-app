@@ -199,13 +199,27 @@ export const getAdditionalSavingsItem = (journeyData) => {
         detail: `Your plan lets you contribute Roth money, so that's the simplest place for ${savingsPhrase} — same tax-free growth as a Roth IRA, one account, higher contribution limits. A separate Roth IRA is still worth considering if you'd like the flexibility. Aim for ${RETIREMENT_GOAL_PERCENT}% combined.`,
       }
     }
-  } else if (isRothIRAMaxed(journeyData)) {
+  } else if (isRothIRAMaxed(journeyData) && journeyData.hasEmployer401k === true) {
     item = {
       severity: 'action',
       title: 'Add the Rest to Your 401(k)',
       detail: hasMatchContext
         ? `You're maxing out your Roth IRA this year, so any additional retirement savings beyond the match needs to go into your 401(k) to keep working toward ${RETIREMENT_GOAL_PERCENT}%.`
         : `You're maxing out your Roth IRA this year, so any additional retirement savings needs to go into your 401(k) to keep working toward ${RETIREMENT_GOAL_PERCENT}%.`,
+    }
+  } else if (isRothIRAMaxed(journeyData)) {
+    // No 401(k) to "add the rest" to — the Roth IRA is the only
+    // tax-advantaged account available, and it's already maxed. There's a
+    // real next step (a SEP-IRA, Solo 401(k), or taxable investing), but
+    // that's a Flight Plan dashboard "advance to the next tier" feature,
+    // not something to push into this step — so this reads as a genuine
+    // win for now rather than an unfinished task, and skips the usual gap
+    // note below (telling someone "nice work" and "you're $X short" in
+    // the same breath would undercut the point).
+    return {
+      severity: 'done',
+      title: "You're Maxing Out Your Roth IRA",
+      detail: "Nice work — without a 401(k), that's the main tax-advantaged account available to you. Keep going here for now; your dashboard will show more advanced options once you're ready to save beyond this.",
     }
   } else if (hasOther && alreadyContributing401k) {
     // Reaching here means the Roth IRA isn't maxed yet (that's handled

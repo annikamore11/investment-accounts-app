@@ -1,8 +1,9 @@
 'use client'
 
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { useUser, useClerk } from '@clerk/nextjs'
-import { useConvexAuth } from 'convex/react'
+import { createContext, useContext, useEffect, useState } from 'react'
+import { useAuthActions } from '@convex-dev/auth/react'
+import { useConvex, useConvexAuth, useQuery } from 'convex/react'
+import { api } from '../../convex/_generated/api'
 import { loadJourneyFromDatabase, saveJourneyToDatabase } from '@/utils/JourneyStorage'
 import { readGuestJourney, hasAnswers } from '@/utils/guestJourney'
 
@@ -18,9 +19,7 @@ export const useAuth = () => {
 
 // A guest's in-progress journey lives in localStorage; the first time this
 // browser sees a signed-in user, move it into their account — but only if
-// they don't already have a saved journey. Checking that directly is more
-// robust than trying to infer "was this a signup or a login" from Clerk's
-// prebuilt <SignIn>/<SignUp> components.
+// they don't already have a saved journey.
 //
 // If the account DOES already have a saved journey, the guest progress is
 // a real conflict, not something to silently throw away: this returns it
@@ -31,14 +30,15 @@ export const useAuth = () => {
 // the user has explicitly chosen to discard it) — otherwise a failed write
 // (e.g. Convex wasn't authenticated yet) would silently and permanently
 // lose the only copy of the user's progress.
-const migrateGuestJourney = async () => {
+const migrateGuestJourney = async (convex, isCurrent) => {
   const guest = readGuestJourney()
   if (!guest || !hasAnswers(guest.data)) {
     localStorage.removeItem('journey_guest')
     return { conflict: null }
   }
 
-  const { data: existing } = await loadJourneyFromDatabase()
+  const { success: loaded, data: existing } = await loadJourneyFromDatabase(convex)
+  if (!loaded || !isCurrent()) return { conflict: null }
   if (existing) {
     return {
       conflict: {
@@ -48,8 +48,8 @@ const migrateGuestJourney = async () => {
     }
   }
 
-  const { success } = await saveJourneyToDatabase(guest.data, guest.section || 'welcome', guest.stepInSection || 0)
-  if (success) {
+  const { success } = await saveJourneyToDatabase(convex, guest.data, guest.section || 'welcome', guest.stepInSection || 0)
+  if (success && isCurrent()) {
     localStorage.removeItem('journey_guest')
   }
   // else: leave journey_guest in place so the next sign-in retries instead
@@ -58,50 +58,39 @@ const migrateGuestJourney = async () => {
 }
 
 export const AuthProvider = ({ children }) => {
-  const { user, isLoaded, isSignedIn } = useUser()
-  const { signOut: clerkSignOut } = useClerk()
-  // Clerk knowing "signed in" and Convex actually having a working
-  // authenticated connection are two different, separately-async things —
-  // ConvexProviderWithClerk still has to fetch and attach a fresh token.
-  // Any Convex call issued before isAuthenticated flips true runs as
-  // unauthenticated, which is indistinguishable from "no saved data".
-  const { isLoading: convexLoading, isAuthenticated: convexAuthenticated } = useConvexAuth()
-  const didMigrate = useRef(false)
-  // True once from the moment Convex is actually ready for this signed-in
-  // user until the one-time guest-migration attempt (if any) finishes,
-  // INCLUDING the time spent waiting on the user to resolve a conflict
-  // below — JourneyFlow waits on this before it reads Convex, so it never
-  // shows a stale journey that's about to be overwritten either way.
-  const [migrating, setMigrating] = useState(false)
-  // Set only when signing in finds BOTH a guest journey with real answers
-  // AND an already-saved account journey — the user has to say which one
-  // wins. Null the rest of the time.
-  const [conflict, setConflict] = useState(null)
+  const convex = useConvex()
+  const { signOut: clearSession } = useAuthActions()
+  const { isLoading, isAuthenticated } = useConvexAuth()
+  const currentUser = useQuery(api.users.current, isAuthenticated ? {} : 'skip')
+  const user = currentUser ?? null
+  const userId = user?.id
+  const [migration, setMigration] = useState(null)
+  const conflict = userId && migration?.userId === userId ? migration.conflict : null
+  const migrating = Boolean(userId && (migration?.userId !== userId || conflict))
+
+  const signOut = async () => {
+    await convex.mutation(api.auth.revokeCurrentSession, {})
+    await clearSession()
+  }
 
   useEffect(() => {
-    if (!isSignedIn || !convexAuthenticated || didMigrate.current) return
-    didMigrate.current = true
-    ;(async () => {
-      setMigrating(true)
-      const { conflict: found } = await migrateGuestJourney()
-      if (found) {
-        setConflict(found)
-      } else {
-        setMigrating(false)
-      }
-    })()
-  }, [isSignedIn, convexAuthenticated])
+    if (!userId) return
+    let isCurrent = true
+    migrateGuestJourney(convex, () => isCurrent).then(({ conflict }) => {
+      if (isCurrent) setMigration({ userId, conflict })
+    })
+    return () => { isCurrent = false }
+  }, [convex, userId])
 
   // User chose to keep the answers they just gave as a guest: overwrite
   // the account's existing saved journey with them.
   const resolveConflictKeepGuest = async () => {
     if (!conflict) return
     const { data, section, stepInSection } = conflict.guest
-    const { success } = await saveJourneyToDatabase(data, section || 'welcome', stepInSection || 0)
+    const { success } = await saveJourneyToDatabase(convex, data, section || 'welcome', stepInSection || 0)
     if (success) {
       localStorage.removeItem('journey_guest')
-      setConflict(null)
-      setMigrating(false)
+      setMigration({ userId, conflict: null })
     }
     // else: leave the conflict up so the user can retry rather than losing
     // either copy to a transient error.
@@ -112,16 +101,15 @@ export const AuthProvider = ({ children }) => {
   const resolveConflictKeepExisting = () => {
     if (!conflict) return
     localStorage.removeItem('journey_guest')
-    setConflict(null)
-    setMigrating(false)
+    setMigration({ userId, conflict: null })
   }
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        loading: !isLoaded || convexLoading,
-        signOut: clerkSignOut,
+        loading: isLoading || (isAuthenticated && currentUser === undefined),
+        signOut,
         migrating,
       }}
     >

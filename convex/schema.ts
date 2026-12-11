@@ -1,6 +1,8 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
+export const signInDestination = v.union(v.literal("home"), v.literal("journey"));
+
 // One row per signed-in user's journey, mirroring the old Supabase
 // `user_journey` table. `journeyData` stays a single JSON blob (same shape
 // as INITIAL_JOURNEY_DATA in src/components/journey/sections/index.js) for
@@ -23,8 +25,12 @@ import { v } from "convex/values";
 // written alongside `save` in journey.ts — not a normalization of this
 // blob.
 export default defineSchema({
+  users: defineTable({
+    displayName: v.optional(v.string()),
+    startPage: v.optional(signInDestination),
+  }),
   journeys: defineTable({
-    userId: v.string(), // Clerk user id (identity.subject)
+    userId: v.string(), // Convex users ID. Legacy Clerk IDs stay valid until cleanup.
     journeyData: v.any(),
     currentSection: v.string(),
     currentStep: v.number(),

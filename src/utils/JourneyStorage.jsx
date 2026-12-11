@@ -1,4 +1,3 @@
-import { convex } from '@/utils/convex'
 import { api } from '../../convex/_generated/api'
 
 // Thin wrapper around Convex so the rest of the app (JourneyFlow, the
@@ -6,9 +5,9 @@ import { api } from '../../convex/_generated/api'
 // {success, data} / {success, error} shape as the old Supabase version.
 // The user is no longer passed in: Convex derives it from the authenticated
 // request (see convex/journey.ts), so these calls only work once the Convex
-// client has a signed-in Clerk session attached.
+// client has an authenticated Convex Auth session.
 
-export const saveJourneyToDatabase = async (journeyData, currentSection, currentStepInSection) => {
+export const saveJourneyToDatabase = async (convex, journeyData, currentSection, currentStepInSection) => {
   try {
     await convex.mutation(api.journey.save, {
       journeyData,
@@ -22,7 +21,7 @@ export const saveJourneyToDatabase = async (journeyData, currentSection, current
   }
 }
 
-export const loadJourneyFromDatabase = async () => {
+export const loadJourneyFromDatabase = async (convex) => {
   try {
     const doc = await convex.query(api.journey.get, {})
     if (!doc) return { success: true, data: null }
@@ -41,7 +40,7 @@ export const loadJourneyFromDatabase = async () => {
   }
 }
 
-export const deleteJourneyFromDatabase = async () => {
+export const deleteJourneyFromDatabase = async (convex) => {
   try {
     await convex.mutation(api.journey.remove, {})
     return { success: true }

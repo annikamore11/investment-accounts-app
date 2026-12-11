@@ -1,29 +1,20 @@
-import InvestingIntro from './InvestingIntro'
 import GoalSelection from './GoalSelection'
 import RiskTolerance from './RiskTolerance'
 import InvestmentMethodSelection from './InvestmentMethodSelection'
-import FidelityGoExplanation from './FidelityGoExplanation'
-import InvestmentStrategyEducation from './InvestmentStrategyEducation'
 
+// Three questions. The Intro step is gone (its job is the section's lead
+// line now), and so is the Fidelity Go explainer that used to follow the
+// managed choice — it explains an option, so it belongs beside that
+// option on the Investing topic page, not as a page someone has to click
+// past before their plan appears.
 export const investingConfig = {
   id: 'investing',
-  title: 'Non-Retirement Investing',
+  title: 'Investing',
   multipleSteps: true,
 
-  // No "Brokerage Account" step here anymore — it only ever re-displayed
-  // the Emergency Fund's own institution and re-asked the same Fidelity
-  // move question (see accountTypes.js). The Flight Plan on Home now
-  // surfaces that action once, from the Emergency Fund answer directly.
-  getSteps: (journeyData) => [
-    { name: 'Introduction', Component: InvestingIntro },
-    { name: 'Select Goal', Component: GoalSelection },
-    { name: 'Risk Tolerance', Component: RiskTolerance },
-    { name: 'Investment Method', Component: InvestmentMethodSelection },
-    ...(journeyData.investmentMethod === 'managed'
-      ? [{ name: 'Fidelity Go', Component: FidelityGoExplanation }]
-      : []),
-    ...(journeyData.investmentMethod === 'self-directed'
-      ? [{ name: 'Investment Education', Component: InvestmentStrategyEducation }]
-      : []),
+  getSteps: () => [
+    { name: 'Your goal', Component: GoalSelection, isAnswered: (d) => (d.investingGoals || []).length > 0 },
+    { name: 'Risk tolerance', Component: RiskTolerance, isAnswered: (d) => d.riskTolerance !== '' && d.riskTolerance !== undefined },
+    { name: 'How you invest', Component: InvestmentMethodSelection, isAnswered: (d) => !!d.investmentMethod },
   ],
 }

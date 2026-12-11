@@ -1,53 +1,48 @@
-import RetirementIntro from './OpeningPage'
 import OtherRetirementAccountCheck from './OtherRetirementAccountCheck'
 import Has401kMatch from './Has401kMatch'
-import RothIn401kSetupGuide from './RothIn401kSetupGuide'
-import RetirementPlan from './RetirementPlan'
 import RetirementInstitutionsCheck from './RetirementInstitutionsCheck'
-import RothIraTransferGuide from './RothIraTransferGuide'
 
+// Two or three questions, depending on whether there's a 401(k) behind
+// them. The Intro step and the "Your Retirement Plan" recap are both gone:
+// the recap was a snapshot of a recommendation that now lives on the
+// Retirement topic page and the dashboard, computed live from real
+// numbers, and the intro was a page of explanation standing between
+// someone and their first answer.
 export const retirementConfig = {
   id: 'retirement',
-  title: 'Retirement Accounts',
+  title: 'Retirement',
   multipleSteps: true,
 
   getSteps: (journeyData) => [
-    { name: 'Introduction', Component: RetirementIntro },
-    // Asked for everyone, 401(k) or not — the 15% savings goal is
-    // computed across all retirement accounts combined, so whether
-    // they're already saving in a Roth IRA elsewhere shapes the whole
-    // recommendation, not just a 401(k)-specific tiebreaker.
-    { name: 'Other Retirement Savings', Component: OtherRetirementAccountCheck },
-    // hasEmployer401k is already known from the About section. This one
-    // page now covers current match, contribution, an eventual/vesting
-    // match (only asked when there's no current one), and whether the
-    // plan supports Roth — everything the recommendation needs, instead
-    // of a chain of separate yes/no pages.
+    // Asked of everyone, 401(k) or not — the 15% savings goal is computed
+    // across all retirement accounts combined, so whether they're already
+    // saving in a Roth IRA elsewhere shapes the whole recommendation.
+    {
+      name: 'Other retirement savings',
+      Component: OtherRetirementAccountCheck,
+      isAnswered: (d) => d.contributesToOtherRetirementAccount !== null && d.contributesToOtherRetirementAccount !== undefined,
+    },
+    // hasEmployer401k is known from the Budget section's first question.
+    // This one page covers current match, contribution, an eventual
+    // match, and whether the plan supports Roth.
     ...(journeyData.hasEmployer401k === true
-      ? [{ name: '401(k) Details', Component: Has401kMatch }]
+      ? [{
+          name: '401(k) details',
+          Component: Has401kMatch,
+          isAnswered: (d) => d.userContribution !== '' && d.userContribution !== undefined,
+          skippable: true,
+          skipNote: 'Match terms live in your plan documents or benefits portal. Skip for now and we\u2019ll keep \u201cclaim your match\u201d on your path as a reminder to come back to it.',
+        }]
       : []),
-    // The very next step is the recommendation — see RetirementPlan.jsx.
-    { name: 'Your Retirement Plan', Component: RetirementPlan },
-    // Only meaningful once there's at least one account to ask about —
-    // nothing to ask if there's neither a 401(k) nor an outside Roth IRA.
+    // Nothing to ask if there's neither a 401(k) nor an outside Roth IRA.
     ...(journeyData.hasEmployer401k === true || journeyData.contributesToOtherRetirementAccount === true
-      ? [{ name: 'Your Accounts', Component: RetirementInstitutionsCheck }]
-      : []),
-    // Only reachable once they've said yes to moving their Roth IRA — see
-    // RetirementInstitutionsCheck.jsx for the eligibility check (Roth IRA
-    // not already at Fidelity, emergency fund already there).
-    ...(journeyData.moveRothIraToFidelity === true
-      ? [{ name: 'Transfer Your Roth IRA', Component: RothIraTransferGuide }]
-      : []),
-    // Only reachable from the plan onward, once it's actually recommended
-    // — not a prerequisite to seeing the recommendation itself. Skipped
-    // once contributingRothIn401k confirms they're already contributing
-    // Roth money — the plan supporting Roth isn't reason enough to show a
-    // "turn this on" guide for something already on.
-    ...(journeyData.hasEmployer401k === true
-      && journeyData.canContributeRothIn401k === true
-      && journeyData.contributingRothIn401k !== true
-      ? [{ name: 'Set Up Roth 401(k)', Component: RothIn401kSetupGuide }]
+      ? [{
+          name: 'Where your accounts live',
+          Component: RetirementInstitutionsCheck,
+          isAnswered: (d) => !!(d.retirement401kInstitution || d.rothIraInstitution),
+          skippable: true,
+          skipNote: 'Only used to tell you whether moving an account is worth it. Nothing else depends on it.',
+        }]
       : []),
   ],
 }

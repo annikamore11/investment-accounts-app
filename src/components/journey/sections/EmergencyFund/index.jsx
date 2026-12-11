@@ -1,39 +1,30 @@
-import EmergencyFundIntro from './EmergencyFundIntro'
+import BankType from './BankType'
 import EmergencyFundAmount from './EmergencyFundAmount'
 import SelectEmergencyAmount from './SelectEmergencyAmount'
-import EmergencyFundSummary from './EmergencyFundSummary'
 
+// Three questions. "Where you bank" moved here from the old About You
+// section, which no longer exists — it was only ever asked to shape the
+// emergency-fund recommendation, so it belongs in the section that uses
+// it rather than in a generic profile quiz up front.
+//
+// No Intro step: a page whose only job was to explain what an emergency
+// fund is now reads as the section's own lead line (see SECTION_META in
+// utils/sectionFlow.js), which costs nobody a click. No Summary step
+// either — the Emergency Fund topic page is the summary, live, and it's
+// where opening the account is walked through (FidelitySetupGuide.jsx,
+// surfaced from there rather than mid-onboarding).
 export const emergencyFundConfig = {
   id: 'emergencyFund',
   title: 'Emergency Fund',
   multipleSteps: true,
 
-  getSteps: (journeyData) => {
-    const base = [
-      { name: 'Introduction', Component: EmergencyFundIntro },
-      // Goal comes before "do you have one" so we capture what they're
-      // aiming for either way — the account/summary step needs it to show
-      // progress whether they're building a fund from scratch or already
-      // have one started.
-      { name: 'Your Goal', Component: SelectEmergencyAmount },
-      // EmergencyFundAmount now carries both the "what a high-yield account
-      // is" explanation and the yes/no question on one page — the
-      // explanation exists purely to make the question easier to answer, so
-      // they belong together rather than as two separate steps.
-      { name: 'Current Status', Component: EmergencyFundAmount },
-    ]
-
-    // No more "Setup Guide" step here (either branch) — walking someone
-    // through actually opening/moving a Fidelity account now happens once,
-    // from the Flight Plan on Home, after the full journey is done and the
-    // guide can use their real numbers instead of being shown mid-journey
-    // before the picture's complete. See FidelitySetupGuide.jsx, which
-    // this intentionally no longer imports — it's meant to be surfaced
-    // from there instead, not deleted.
-    if (journeyData.hasEmergencyFund === true) {
-      return [...base, { name: 'Your Account', Component: EmergencyFundSummary }]
-    }
-
-    return [...base, { name: 'Summary', Component: EmergencyFundSummary }]
-  },
+  getSteps: () => [
+    { name: 'Where you bank', Component: BankType, isAnswered: (d) => !!d.bankType },
+    { name: 'Your goal', Component: SelectEmergencyAmount, isAnswered: (d) => !!d.emergencyFundGoal },
+    {
+      name: 'What you have now',
+      Component: EmergencyFundAmount,
+      isAnswered: (d) => d.hasEmergencyFund !== null && d.hasEmergencyFund !== undefined,
+    },
+  ],
 }

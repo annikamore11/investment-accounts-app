@@ -1,27 +1,22 @@
 import { useEffect } from 'react'
+import { useConvex } from 'convex/react'
 import { saveJourneyToDatabase } from '@/utils/JourneyStorage'
-import { writeGuestJourney } from '@/utils/guestJourney'
 
 const SAVE_DEBOUNCE_MS = 1000
 
 /**
- * Debounced auto-save of journey progress. Logged-in users save to Convex,
- * guests save to localStorage (migrated to Convex on signup).
+ * Debounced auto-save of the signed-in user's journey to Convex.
  *
  * `enabled` must stay false until the caller has finished loading saved
  * progress — otherwise the initial empty state would overwrite it.
  */
-export const useJourneySave = ({ user, journeyData, currentSection, currentStepInSection, enabled }) => {
+export const useJourneySave = ({ journeyData, currentSection, currentStepInSection, enabled }) => {
+  const convex = useConvex()
+
   useEffect(() => {
     if (!enabled) return
 
-    const save = () => {
-      if (user) {
-        saveJourneyToDatabase(journeyData, currentSection, currentStepInSection)
-      } else {
-        writeGuestJourney(journeyData, currentSection, currentStepInSection)
-      }
-    }
+    const save = () => saveJourneyToDatabase(convex, journeyData, currentSection, currentStepInSection)
 
     let timeoutId = setTimeout(() => {
       timeoutId = null
@@ -41,5 +36,5 @@ export const useJourneySave = ({ user, journeyData, currentSection, currentStepI
       if (timeoutId !== null) clearTimeout(timeoutId)
       window.removeEventListener('pagehide', flush)
     }
-  }, [enabled, journeyData, currentSection, currentStepInSection, user])
+  }, [convex, enabled, journeyData, currentSection, currentStepInSection])
 }
