@@ -35,22 +35,38 @@ export const INITIAL_JOURNEY_DATA = {
   monthlyExpenses: '',
   expenseBreakdown: {},
   payFrequency: '',
+  // The two figures the rest of the app reads. Take-home drives the
+  // budget (leftover, affordability); gross drives retirement, because a
+  // 401(k) or Roth IRA contribution is a percent of gross. The Income
+  // step asks for whichever one the person actually knows and estimates
+  // the other (see utils/taxEstimate.js), so exactly one of these is
+  // usually given and the other computed.
+  grossMonthlyIncome: '',
+  netMonthlyIncome: '',
+  // 'gross' | 'net' | null — which of the two above was computed rather
+  // than given, so a page showing it can say so. Null once the person
+  // has typed over it, at which point both are theirs.
+  incomeEstimatedSide: null,
+  // How the one real figure was entered, purely so a returning user sees
+  // the step as they left it. 'salary' | 'paycheck' and 'gross' | 'net'.
+  incomeEntryMode: '',
+  incomeEntryBasis: '',
+  incomeEntryAmount: '',
+  incomeRetirementTreatment: null,
+  // Drives the state slice of the tax estimate. '' means they'd rather
+  // not say, and a national-average rate is used instead.
+  taxStateCode: '',
+  // Still asked, but only when the figure given is gross: someone paying
+  // their own tax owes both halves of FICA. Implied true when they give
+  // a take-home figure, since something clearly took the tax out.
+  taxesWithheld: null,
+  // Superseded by the pair above. Kept so journeys saved before the
+  // change still read correctly — see getMonthlyIncome's fallbacks.
   paycheckAmount: '',
   monthlyIncome: '',
-  taxesWithheld: null,
   estimatedTaxPercentage: '',
   estimatedTaxDollarAmount: '',
   netIncomeSelfEmployed: '',
-  // Only asked when taxesWithheld is true — that path only ever collects
-  // take-home pay elsewhere on this step, but a 401(k)/Roth IRA
-  // contribution % is set against gross, not take-home. Collected as a
-  // real number (not estimated) via a salary-or-paycheck entry; the
-  // self-employed path already has true gross in `monthlyIncome` itself.
-  // See getGrossMonthlyIncome in budgetMath.js.
-  grossMonthlyIncome: '',
-  // Which unit the gross entry above was made in, and the raw amount in
-  // that unit — purely for reconstructing the step's UI for a returning
-  // user; grossMonthlyIncome is the field everything else reads.
   grossIncomeEntryMode: '',
   grossIncomeEntryAmount: '',
   // A bonus is a windfall, not steady pay — deliberately kept out of
@@ -61,10 +77,8 @@ export const INITIAL_JOURNEY_DATA = {
   hasDebt: null,
   debts: [], // [{ name, balance, apr, minPayment }]
 
-  // Emergency Fund — goal and current-savings are collected once, up front,
-  // for everyone (before we even know hasEmergencyFund), so both the
-  // "already have one" and "building one" branches can show progress
-  // against the same real goal instead of asking for an amount twice.
+  // The account answer determines whether the amount is a current balance
+  // or money available to start a new emergency fund.
   hasEmergencyFund: null,
   moveToFidelity: null,
   emergencyFundGoal: '',
@@ -75,7 +89,18 @@ export const INITIAL_JOURNEY_DATA = {
   existingEmergencyFundType: '',
 
   // Retirement
+  retirementBalanceCents: null,
+  rothIraStartingCents: null,
+  rothIraPerPaycheckCents: null,
+  rothIraCatchUp: false,
+  rothIraWalkthroughComplete: null,
+  rothInvestingReviewed: false,
+  retirementInvestmentChecks: {},
+  retirementHoldings: {},
+  rothInvestmentAnswer: null,
+  rothInvestmentPlan: null,
   companyMatch: '',
+  employerMatchTiers: [],
   userContribution: '',
   // Asked for everyone, 401(k) or not — the 15% savings goal is computed
   // across all retirement accounts combined, not the 401(k) alone.
@@ -98,9 +123,7 @@ export const INITIAL_JOURNEY_DATA = {
   // 401(k)" guide and recommendation copy skip telling someone to do
   // something they've already told us they're doing.
   contributingRothIn401k: null,
-  // Asked right after the plan (see RetirementInstitutionsCheck.jsx) so we
-  // know where each account actually lives — free text, matched by
-  // substring like emergencyFundInstitution, not a fixed list.
+  // Provider names from the retirement dropdowns or earlier typed answers.
   retirement401kInstitution: '',
   rothIraInstitution: '',
   // Only ever set when the Roth IRA isn't already at Fidelity but the
@@ -111,11 +134,15 @@ export const INITIAL_JOURNEY_DATA = {
 
   // Non-Retirement Investing
   investingGoals: [],
+  goalAccountSetup: null,
   // A numeric default here would make this look "answered" before the user
   // ever touches the slider (see hasAnswers in utils/guestJourney.js); the
   // step itself still defaults the slider's position to 5.
   riskTolerance: '',
   investmentMethod: null,
+  investingApproachReviewed: false,
+  planFocus: null,
+  paycheckPlan: null,
 
   // Progress tracking
   lastStepInSection: emptyPerSection(() => 0),
@@ -134,29 +161,20 @@ export const INITIAL_JOURNEY_DATA = {
   // isn't *complete*, and anything computed from the hole is an estimate.
   // See utils/sectionFlow.js.
   skippedSteps: emptyPerSection(() => []),
-  // Flight Plan tier ids (see flightPlan.js) that have already gotten their
-  // one-time "tier complete" celebration on the dashboard, so finishing one
-  // doesn't re-celebrate it on every later visit.
-  celebratedTierIds: [],
+  // Set the first time Budget & Income is finished, so the "three
+  // sections just opened" screen can't replay on a redo.
+  keystoneUnlockSeen: false,
+  // The income figures as they stood last time the person looked at them:
+  // { net, gross, leftover, contributionPercent, isRoth }. Take-home is
+  // worked out live now, so answering the 401(k) question in Retirement
+  // can move a number on the Budget page — this is what lets that page
+  // say what moved and why instead of changing silently. See
+  // getIncomeChangeNotice in utils/budgetMath.js.
+  budgetFiguresSeen: null,
+  // Last distinct value per Home metric (monthly cents, savings dollars, rate in percent).
+  previousMetrics: {},
 }
 
 // Each section's getSteps(journeyData) returns [{ name, Component }] so the
 // sidebar labels and the rendered steps always come from the same list.
 export const getSectionSteps = (section, journeyData) => section.getSteps(journeyData)
-
-// Shared by the sidebar and the overall progress tracker. Steps can
-// disappear when earlier answers change (e.g. employment), so completed
-// indices beyond the current step count are ignored rather than counted.
-export const getSectionCompletion = (section, journeyData) => {
-  const steps = getSectionSteps(section, journeyData)
-  const completedSteps = (journeyData.completedSteps?.[section.id] || [])
-    .filter(i => i < steps.length)
-  const staleSteps = (journeyData.staleSteps?.[section.id] || [])
-    .filter(i => i < steps.length)
-  return {
-    steps,
-    completedSteps,
-    staleSteps,
-    isFullyCompleted: steps.length > 0 && completedSteps.length === steps.length,
-  }
-}

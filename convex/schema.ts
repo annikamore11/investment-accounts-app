@@ -1,8 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
-export const signInDestination = v.union(v.literal("home"), v.literal("journey"));
-
 // One row per signed-in user's journey, mirroring the old Supabase
 // `user_journey` table. `journeyData` stays a single JSON blob (same shape
 // as INITIAL_JOURNEY_DATA in src/components/journey/sections/index.js) for
@@ -27,7 +25,14 @@ export const signInDestination = v.union(v.literal("home"), v.literal("journey")
 export default defineSchema({
   users: defineTable({
     displayName: v.optional(v.string()),
-    startPage: v.optional(signInDestination),
+    // Retired: it used to choose which page a sign-in landed on, but both
+    // of its values resolved to the same place once onboarding stopped
+    // being its own route, so the setting was asking a question with one
+    // answer. Nothing reads or writes it any more. The field stays declared
+    // because existing rows still carry it and a schema that no longer
+    // allows it would fail validation on deploy — drop it from here once
+    // those rows have been cleared.
+    startPage: v.optional(v.union(v.literal("home"), v.literal("journey"))),
   }),
   journeys: defineTable({
     userId: v.string(), // Convex users ID. Legacy Clerk IDs stay valid until cleanup.

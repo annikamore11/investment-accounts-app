@@ -1,9 +1,7 @@
 'use client'
 
 /**
- * One onboarding question, as a page of the app rather than a screen of a
- * wizard: a white card with the question at the top left, the answer
- * below it, and the footer's one green button.
+ * The shared panel for a question, its inputs, and its navigation.
  *
  * The section header above it (which section, which question of how many,
  * the progress bar) is drawn by SectionFlow, not here — a step shouldn't
@@ -25,14 +23,14 @@ export default function StepContainer({
 
   return (
     <div className={`w-full ${maxWidth} transition-all duration-300 motion-reduce:transition-none ${transition}`}>
-      <div className="card">
+      <div className="onboarding-panel plan-type">
         {(title || subtitle) && (
-          <div className="mb-7">
+          <div className="mb-6">
             {title && (
-              <h2 className="text-2xl font-bold tracking-tight text-primary-900 md:text-[25px]">{title}</h2>
+              <h2 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-primary-900 sm:text-[2rem]">{title}</h2>
             )}
             {subtitle && (
-              <p className="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-primary-600">{subtitle}</p>
+              <p className="mt-2 max-w-prose text-base leading-relaxed text-primary-600">{subtitle}</p>
             )}
           </div>
         )}

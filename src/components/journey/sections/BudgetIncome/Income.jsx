@@ -4,293 +4,397 @@ import { useState } from 'react'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
 import OptionGrid from '@/components/ui/OptionGrid'
+import StepPrompt from '@/components/ui/StepPrompt'
 import InfoBox from '@/components/ui/InfoBox'
 import useStepTransition from '@/hooks/useStepTransition'
-import { getDebtMinPayments, PAYCHECKS_PER_MONTH } from '@/utils/budgetMath'
-
-const TAXES_WITHHELD_OPTIONS = [
-  { value: true, label: 'Yes', description: 'Taxes are already taken out before I get paid' },
-  { value: false, label: 'No', description: 'I get the full amount and handle taxes myself' },
-]
+import {
+  getDebtMinPayments,
+  getEnteredMonthlyPay,
+  getIncomeFigures,
+  getIncomeFiguresSnapshot,
+  PAYCHECKS_PER_MONTH,
+} from '@/utils/budgetMath'
+import {
+  STATE_OPTIONS,
+  isNoIncomeTaxState,
+} from '@/utils/taxEstimate'
 
 const BONUS_OPTIONS = [
-  { value: true, label: 'Yes', description: 'Bonus, commission, or other irregular extra income' },
-  { value: false, label: 'No', description: 'Just my regular pay above' },
+  { value: true, label: 'Yes' },
+  { value: false, label: 'No' },
 ]
 
+const RETIREMENT_TREATMENTS = [
+  { value: 'included', label: 'Yes' },
+  { value: 'excluded', label: 'No' },
+  { value: 'unsure', label: 'Not sure' },
+]
+
+const FREQUENCIES = [
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'biweekly', label: 'Every 2 weeks' },
+  { value: 'semimonthly', label: 'Twice a month' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'irregular', label: 'Irregular' },
+]
+
+const money = (value) => `$${Math.round(value || 0).toLocaleString()}`
+
+const isPayAmount = (value) => /^\d+(\.\d{0,2})?$/.test(value)
+
+function getSavedPay(journeyData, selfEmployed) {
+  const { net, gross, estimatedSide, netBeforeRetirement } = getIncomeFigures(journeyData)
+  const hasSavedPay = net > 0 || gross > 0 || journeyData.netMonthlyIncome === 0
+  const frequency = journeyData.payFrequency || (hasSavedPay ? 'monthly' : '')
+  const mode = journeyData.incomeEntryMode || 'paycheck'
+  const savedBasis = journeyData.incomeEntryBasis || (net > 0 || gross === 0 ? 'net' : 'gross')
+  const basis = selfEmployed || estimatedSide === 'net' ? 'gross' : estimatedSide === 'gross' ? 'net' : savedBasis
+  const monthly = basis === 'gross' ? gross : (netBeforeRetirement ?? net)
+  const multiplier = mode === 'salary' ? 1 / 12 : (PAYCHECKS_PER_MONTH[frequency] || 1)
+  const original = String(journeyData.incomeEntryAmount ?? '')
+  let amount = ''
+  if (isPayAmount(original) && Math.round(Number(original) * multiplier) === monthly) amount = original
+  else if (hasSavedPay) amount = String(Number((monthly / multiplier).toFixed(2)))
+
+  // Keep the actual second figure if they entered it. Self-employment asks for tax set aside.
+  const manual = estimatedSide === null && Number(journeyData.grossMonthlyIncome) > 0 && (net > 0 || journeyData.netMonthlyIncome === 0)
+  const other = selfEmployed ? Math.max(0, gross - net) : (basis === 'gross' ? net : gross)
+  return { frequency, mode, basis, amount, override: manual ? String(other) : '' }
+}
+
+// A two-button switch. Used twice here, for the two things that used to
+// be settled by asking for a second number instead of by asking which
+// kind the first number is.
+const Switch = ({ value, onChange, options, label }) => (
+  <div role="group" aria-label={label} className="flex w-fit overflow-hidden rounded-lg border-2 border-primary-300 text-sm font-semibold">
+    {options.map((option) => (
+      <button
+        key={option.value}
+        type="button"
+        onClick={() => onChange(option.value)}
+        aria-pressed={value === option.value}
+        className={`px-4 py-2 transition-colors ${
+          value === option.value
+            ? 'bg-accent-green-600 text-white'
+            : 'bg-onboarding-field text-primary-600 hover:bg-primary-50'
+        }`}
+      >
+        {option.label}
+      </button>
+    ))}
+  </div>
+)
+
+// We need take-home (for the budget) and gross (for retirement
+// percentages), but asking for both meant two numbers to look up, and
+// whichever one someone didn't have to hand got invented. So: one real
+// number, whichever they know, and the other estimated from it — shown,
+// labelled, and editable. See utils/taxEstimate.js.
 const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepIndexInSection }) => {
   const isStale = (journeyData.staleSteps?.budget || [])
     .includes(getStepIndexInSection('budget', 'Income'))
-  const [frequency, setFrequency] = useState(journeyData.payFrequency || '')
-  const [paycheckAmount, setPaycheckAmount] = useState(journeyData.paycheckAmount || 0)
-  const [customPaycheck, setCustomPaycheck] = useState('')
-  // Not inferred from employment — asked explicitly, like every other
-  // yes/no question in this journey, since employment alone doesn't
-  // reliably say whether a given paycheck has taxes withheld (e.g. some
-  // 1099 contractors are "employed at a company").
-  const [taxesWithheld, setTaxesWithheld] = useState(journeyData.taxesWithheld ?? null)
-  const [taxPercentage, setTaxPercentage] = useState(journeyData.estimatedTaxPercentage || 25)
-  // Gross pay — only asked for taxes-withheld employees, since the
-  // self-employed path already collects true gross directly (below). Most
-  // people know their salary more readily than their exact gross per
-  // paycheck, so salary is the default entry mode, but either converts to
-  // the same monthly figure.
-  const [grossMode, setGrossMode] = useState(journeyData.grossIncomeEntryMode || 'salary')
-  const [grossAmount, setGrossAmount] = useState(String(journeyData.grossIncomeEntryAmount || ''))
-  // A bonus is a windfall, not steady pay — kept separate from the paycheck
-  // questions above rather than folded into them. See getGrossMonthlyIncome
-  // in budgetMath.js for how it's used (and what it deliberately isn't).
+
+  // Nothing is withheld for someone self-employed, so there is no
+  // take-home figure for them to know and nothing to choose between —
+  // they're asked what they earn and told what to set aside. Taken from
+  // the employment question rather than asked again: a second question
+  // whose answer we already have reads as the product not listening.
+  const selfEmployed = journeyData.employment === 'self-employed'
+  const [savedPay] = useState(() => getSavedPay(journeyData, selfEmployed))
+  const [frequency, setFrequency] = useState(savedPay.frequency)
+  const [entryMode, setEntryMode] = useState(savedPay.mode)
+  const [entryBasis, setEntryBasis] = useState(savedPay.basis)
+  const [retirementTreatment, setRetirementTreatment] = useState(journeyData.incomeRetirementTreatment ?? null)
+  const [amount, setAmount] = useState(savedPay.amount)
+  const [stateCode, setStateCode] = useState(journeyData.taxStateCode || '')
+  // Set only if they correct the estimate. Once they have, both figures
+  // are theirs and neither is flagged as estimated.
+  const [override, setOverride] = useState(savedPay.override)
   const [hasBonusIncome, setHasBonusIncome] = useState(journeyData.hasBonusIncome ?? null)
   const [annualBonusAmount, setAnnualBonusAmount] = useState(String(journeyData.annualBonusAmount || ''))
   const { isExiting, transitionTo } = useStepTransition()
 
-  const displayPaycheck = customPaycheck || paycheckAmount
-
-  const monthlyIncome = Math.round(displayPaycheck * (PAYCHECKS_PER_MONTH[frequency] || 1))
-  const afterTaxMonthly = taxesWithheld === false
-    ? monthlyIncome * (1 - taxPercentage / 100)
-    : monthlyIncome
-  const taxAmount = taxesWithheld === false ? monthlyIncome - afterTaxMonthly : 0
-  const grossMonthlyIncome = grossAmount === ''
-    ? 0
-    : Math.round(grossMode === 'salary'
-        ? Number(grossAmount) / 12
-        : Number(grossAmount) * (PAYCHECKS_PER_MONTH[frequency] || 1))
+  const givingGross = selfEmployed || entryBasis === 'gross'
+  const payInput = {
+    payFrequency: frequency,
+    incomeEntryMode: entryMode,
+    incomeEntryBasis: givingGross ? 'gross' : 'net',
+    incomeEntryAmount: Number(amount) || 0,
+    incomeRetirementTreatment: givingGross ? null : retirementTreatment,
+    taxStateCode: stateCode,
+    taxesWithheld: !selfEmployed,
+  }
+  const enteredMonthly = getEnteredMonthlyPay(payInput)
+  const estimated = getIncomeFigures({
+    ...journeyData,
+    ...payInput,
+    grossMonthlyIncome: givingGross ? enteredMonthly : 0,
+    netMonthlyIncome: givingGross ? 0 : enteredMonthly,
+    incomeEstimatedSide: givingGross ? 'net' : 'gross',
+  })
+  const overrideValue = override === '' || enteredMonthly === 0 ? null : Number(override) || 0
+  const figures = overrideValue === null ? estimated : getIncomeFigures({
+    ...journeyData,
+    ...payInput,
+    grossMonthlyIncome: givingGross ? enteredMonthly : overrideValue,
+    netMonthlyIncome: givingGross
+      ? (selfEmployed ? Math.max(0, enteredMonthly - overrideValue) : overrideValue)
+      : enteredMonthly,
+    incomeEstimatedSide: null,
+  })
+  const { gross: grossMonthly, net: netMonthly, estimatedSide, netBeforeRetirement } = figures
+  const setAside = Math.max(0, grossMonthly - netMonthly)
+  const estimatedOther = givingGross ? estimated.net : estimated.gross
+  const settledOther = givingGross ? netMonthly : grossMonthly
   const debtMinPayments = getDebtMinPayments(journeyData)
-  const totalExpenses = (journeyData.monthlyExpenses || 0) + debtMinPayments
-  const leftover = afterTaxMonthly - totalExpenses
+  const totalExpenses = (Number(journeyData.monthlyExpenses) || 0) + debtMinPayments
+  const leftover = netMonthly - totalExpenses
+
+  const isComplete =
+    Boolean(frequency) && isPayAmount(amount)
+    && (givingGross || enteredMonthly === 0 || retirementTreatment !== null)
+    && hasBonusIncome !== null && (hasBonusIncome === false || annualBonusAmount !== '')
 
   const handleNext = () => {
-    updateJourneyData('payFrequency', frequency)
-    updateJourneyData('paycheckAmount', displayPaycheck)
-    updateJourneyData('monthlyIncome', monthlyIncome)
-    updateJourneyData('taxesWithheld', taxesWithheld)
-    updateJourneyData('grossIncomeEntryMode', taxesWithheld === true ? grossMode : '')
-    updateJourneyData('grossIncomeEntryAmount', taxesWithheld === true ? (Number(grossAmount) || 0) : '')
-    updateJourneyData('grossMonthlyIncome', taxesWithheld === true ? grossMonthlyIncome : '')
-
-    if (taxesWithheld === false) {
-      updateJourneyData('estimatedTaxPercentage', taxPercentage)
-      updateJourneyData('estimatedTaxDollarAmount', Math.round(taxAmount))
-      updateJourneyData('netIncomeSelfEmployed', afterTaxMonthly)
+    const updated = {
+      ...payInput,
+      grossMonthlyIncome: grossMonthly,
+      netMonthlyIncome: netMonthly,
+      incomeEstimatedSide: estimatedSide,
+      hasBonusIncome,
+      annualBonusAmount: hasBonusIncome === true ? (Number(annualBonusAmount) || 0) : '',
     }
-
-    updateJourneyData('hasBonusIncome', hasBonusIncome)
-    updateJourneyData('annualBonusAmount', hasBonusIncome === true ? (Number(annualBonusAmount) || 0) : '')
-
+    updateJourneyData({ ...updated, budgetFiguresSeen: getIncomeFiguresSnapshot({ ...journeyData, ...updated }) })
     transitionTo(nextStep)
   }
 
-  const handleCustomChange = (value) => {
-    const sanitized = value.replace(/[^\d]/g, '')
-    setCustomPaycheck(sanitized ? parseInt(sanitized) : '')
-    if (sanitized) {
-      setPaycheckAmount(parseInt(sanitized))
-    }
-  }
-
-  const frequencies = [
-    { value: 'weekly', label: 'Weekly', description: 'Every week' },
-    { value: 'biweekly', label: 'Bi-weekly', description: 'Every 2 weeks' },
-    { value: 'semimonthly', label: 'Semi-monthly', description: 'Twice per month' },
-    { value: 'monthly', label: 'Monthly', description: 'Once per month' },
-    { value: 'irregular', label: 'Irregular', description: 'Estimate monthly' },
-  ]
-
-  const isComplete = frequency && taxesWithheld !== null && displayPaycheck > 0
-    && (taxesWithheld === false || grossAmount !== '')
-    && hasBonusIncome !== null && (hasBonusIncome === false || annualBonusAmount !== '')
+  // "Per paycheck" reads oddly for someone paid once a month, and means
+  // nothing at all for irregular income.
+  const paidByTheMonth = frequency === 'monthly' || frequency === 'irregular'
+  const perPayLabel = paidByTheMonth ? 'Per month' : 'Per paycheck'
+  const unit = entryMode === 'salary' ? 'a year' : (paidByTheMonth ? 'a month' : 'per paycheck')
+  const amountLabel = selfEmployed
+    ? `What you earn ${unit}, before tax`
+    : `${entryMode === 'salary' ? 'Annual' : perPayLabel}, ${givingGross ? 'before tax' : 'after taxes'}`
 
   return (
-    <StepContainer
-      title="Income & Pay Schedule"
-      subtitle="Tell us about your pay schedule so we can calculate your monthly income"
-      isExiting={isExiting}
-    >
-
+    <StepContainer title="Your pay" isExiting={isExiting}>
       {isStale && (
         <InfoBox
           type="warning"
-          message="Your employment answer changed, so please confirm this again — your old answer was for a different situation."
+          message="Your work situation changed. Please confirm your pay."
         />
       )}
 
-      {/* Pay Frequency */}
       <div className="mb-8">
-        <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-4">
-          How often do you get paid?
-        </label>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {frequencies.map(option => (
-            <button
-              key={option.value}
-              onClick={() => setFrequency(option.value)}
-              className={`p-3 sm:p-4 rounded-lg border-2 transition-all duration-300 text-center ${
-                frequency === option.value
-                  ? 'border-accent-green-600 bg-accent-green-50 shadow-lg scale-105'
-                  : 'border-primary-400 hover:border-primary-600 hover:bg-white bg-primary-50 hover:shadow-md hover:scale-102'
-              }`}
-            >
-              <div className="font-bold text-primary-900 text-sm sm:text-base mb-1">
-                {option.label}
-              </div>
-              <div className="text-xs text-primary-600 hidden md:block">
-                {option.description}
-              </div>
-            </button>
-          ))}
-        </div>
+        <StepPrompt label="How often do you get paid?" />
+        <OptionGrid options={FREQUENCIES} selectedValue={frequency} onChange={setFrequency} columns={3} groupLabel="How often do you get paid?" />
       </div>
 
-      {/* Taxes Withheld */}
       {frequency && (
         <div className="mb-8 animate-fadeIn">
-          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-4">
-            Do you have taxes automatically taken out of your paycheck?
-          </label>
+          <StepPrompt label="How much do you earn?">
+            {selfEmployed
+              ? 'Enter your earnings before tax. We’ll estimate how much to set aside.'
+              : 'Use your bank deposit for pay after taxes or the gross amount on your pay stub for pay before tax.'}
+            {frequency === 'irregular' && ' For irregular pay, use an average month or your yearly total.'}
+          </StepPrompt>
 
-          <OptionGrid
-            options={TAXES_WITHHELD_OPTIONS}
-            selectedValue={taxesWithheld}
-            onChange={setTaxesWithheld}
-          />
-        </div>
-      )}
-
-      {/* Paycheck Amount */}
-      {frequency && taxesWithheld !== null && (
-        <div className="mb-6 animate-fadeIn">
-          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-4">
-            {taxesWithheld === false
-              ? 'How much gross per paycheck (before taxes and deductions)?'
-              : frequency === 'irregular'
-              ? 'What income do you estimate per month (after deductions like taxes)?'
-              : 'How much net per paycheck (after deductions like taxes)?'}
-          </label>
-
-          {/* Display Box */}
-          <div className="bg-gradient-to-r from-accent-green-50 to-accent-green-100 rounded-xl p-4 sm:p-6 mb-4 text-center border-2 border-accent-green-700">
-            <p className="text-xs sm:text-sm text-primary-700 mb-1">
-              {frequency === 'irregular' ? 'Monthly Estimate' : 'Per Paycheck'}
-            </p>
-            <p className="text-3xl sm:text-4xl font-bold text-accent-green-700">
-              ${displayPaycheck.toLocaleString()}
-            </p>
-
-            {frequency !== 'irregular' && monthlyIncome !== displayPaycheck && (
-              <p className="text-xs sm:text-sm text-primary-600 mt-2">
-                ≈ ${monthlyIncome.toLocaleString()}/month
-              </p>
+          <div className="mb-4 flex flex-wrap gap-3">
+            <Switch
+              label="Salary or paycheck"
+              value={entryMode}
+              onChange={setEntryMode}
+              options={[
+                { value: 'paycheck', label: perPayLabel },
+                { value: 'salary', label: 'Annual salary' },
+              ]}
+            />
+            {!selfEmployed && (
+              <Switch
+                label="Pay before or after taxes"
+                value={entryBasis}
+                onChange={(basis) => { setEntryBasis(basis); setOverride('') }}
+                options={[
+                  { value: 'net', label: 'After taxes' },
+                  { value: 'gross', label: 'Before tax' },
+                ]}
+              />
             )}
           </div>
 
-          {/* Custom Input */}
-          <div className="bg-primary-50 border-2 border-primary-300 rounded-xl p-4">
-            <label className="block text-sm font-semibold text-primary-700 mb-2">
-              Enter amount:
+          <div className="rounded-xl border-2 border-primary-300 bg-primary-50 p-4">
+            <label htmlFor="income-amount" className="mb-2 block text-sm font-semibold text-primary-700">
+              {amountLabel}
             </label>
             <div className="flex items-center gap-2">
-              <span className="text-xl sm:text-2xl font-bold text-primary-700">$</span>
+              <span className="text-xl font-bold text-primary-700 sm:text-2xl">$</span>
               <input
+                id="income-amount"
                 type="text"
-                inputMode="numeric"
-                placeholder="2500"
-                value={customPaycheck}
-                onChange={(e) => handleCustomChange(e.target.value)}
-                className="flex-1 min-w-0 text-xl sm:text-2xl font-bold p-2 border-2 border-primary-300 rounded-lg focus:border-accent-green-600 focus:outline-none bg-white"
+                inputMode="decimal"
+                placeholder={entryMode === 'salary' ? '65000' : '2500'}
+                value={amount}
+                onChange={(e) => {
+                  const value = e.target.value
+                  if (value === '' || isPayAmount(value)) setAmount(value)
+                }}
+                className="min-w-0 flex-1 rounded-lg border-2 border-primary-300 bg-onboarding-field p-2 text-xl font-bold focus:border-accent-green-600 focus:outline-none sm:text-2xl"
               />
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Gross Income — only for taxes-withheld employees; the self-employed
-          path already collects true gross directly via the paycheck
-          question above. Needed because 401(k)/Roth IRA contribution
-          percentages are set against gross pay, not take-home. */}
-      {taxesWithheld === true && frequency && (
-        <div className="mb-8 animate-fadeIn">
-          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-2">
-            What&apos;s your gross pay, before taxes and deductions?
-          </label>
-          <p className="text-sm text-primary-500 mb-4">
-            Separate from the take-home amount above — this is what your 401(k) and Roth IRA
-            contribution percentages are actually calculated against.
-          </p>
-
-          <div className="flex rounded-lg border-2 border-primary-300 overflow-hidden mb-4 text-sm font-semibold w-fit">
-            <button
-              type="button"
-              onClick={() => setGrossMode('salary')}
-              className={`px-4 py-2 transition-colors ${grossMode === 'salary' ? 'bg-accent-green-600 text-white' : 'bg-white text-primary-600 hover:bg-primary-50'}`}
-            >
-              Annual Salary
-            </button>
-            <button
-              type="button"
-              onClick={() => setGrossMode('paycheck')}
-              className={`px-4 py-2 transition-colors ${grossMode === 'paycheck' ? 'bg-accent-green-600 text-white' : 'bg-white text-primary-600 hover:bg-primary-50'}`}
-            >
-              Per Paycheck
-            </button>
-          </div>
-
-          <div className="bg-primary-50 border-2 border-primary-300 rounded-xl p-4">
-            <label className="block text-sm font-semibold text-primary-700 mb-2">
-              {grossMode === 'salary' ? 'Annual salary:' : 'Gross per paycheck:'}
-            </label>
-            <div className="flex items-center gap-2">
-              <span className="text-xl sm:text-2xl font-bold text-primary-700">$</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder={grossMode === 'salary' ? '65000' : '2700'}
-                value={grossAmount}
-                onChange={(e) => setGrossAmount(e.target.value.replace(/[^\d]/g, ''))}
-                className="flex-1 min-w-0 text-xl sm:text-2xl font-bold p-2 border-2 border-primary-300 rounded-lg focus:border-accent-green-600 focus:outline-none bg-white"
-              />
-            </div>
-            {grossAmount !== '' && (
-              <p className="text-sm text-primary-600 mt-2">
-                ≈ ${grossMonthlyIncome.toLocaleString()}/month gross
+            {enteredMonthly > 0 && entryMode === 'salary' && (
+              <p className="mt-2 text-sm text-primary-600">
+                ≈ {money(enteredMonthly)}/month {givingGross ? 'before tax' : 'after taxes'}
               </p>
             )}
           </div>
         </div>
       )}
 
-      {/* Bonus / irregular extra income — kept separate from the steady pay
-          above rather than folded in: it doesn't change the monthly budget
-          leftover (that should only reflect money reliably there every
-          month), only the gross figure retirement contribution percentages
-          are set against. See getGrossMonthlyIncome in budgetMath.js. */}
-      {frequency && taxesWithheld !== null && displayPaycheck > 0 && (
+      {frequency && enteredMonthly > 0 && !givingGross && (
+        <div className="mb-8">
+          <StepPrompt label="Are retirement contributions already deducted?">
+            If your employer takes contributions out before depositing your pay, choose Yes.
+            If you’re unsure, we’ll use the amount you entered as take-home pay for now.
+          </StepPrompt>
+          <OptionGrid options={RETIREMENT_TREATMENTS} selectedValue={retirementTreatment} onChange={setRetirementTreatment} columns={3} groupLabel="Are retirement contributions already deducted?" />
+        </div>
+      )}
+
+      {frequency && enteredMonthly > 0 && (
         <div className="mb-8 animate-fadeIn">
-          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-4">
-            Do you also get bonuses or other irregular extra income?
-          </label>
+          <StepPrompt htmlFor="tax-state" label="State for income tax (optional)">
+            Choose the state where you pay income tax to refine the estimate. You can also edit the estimate below.
+          </StepPrompt>
+          <select
+            id="tax-state"
+            value={stateCode}
+            onChange={(e) => { setStateCode(e.target.value); setOverride('') }}
+            className="w-full max-w-sm rounded-lg border-2 border-primary-300 bg-onboarding-field p-3 text-base font-semibold text-primary-900 focus:border-accent-green-600 focus:outline-none"
+          >
+            <option value="">I&apos;d rather not say</option>
+            {STATE_OPTIONS.map(({ code, name }) => (
+              <option key={code} value={code}>{name}</option>
+            ))}
+          </select>
+          {isNoIncomeTaxState(stateCode) && (
+            <p className="mt-2 text-sm text-accent-green-700">No state income tax.</p>
+          )}
+        </div>
+      )}
 
-          <OptionGrid
-            options={BONUS_OPTIONS}
-            selectedValue={hasBonusIncome}
-            onChange={setHasBonusIncome}
-          />
+      {/* The estimate, out in the open. It is always shown and always
+          editable: an estimate someone can see and correct is honest in
+          a way that a silently-derived number isn't, and it's the whole
+          reason only one figure had to be asked for. */}
+      {frequency && enteredMonthly > 0 && (
+        <div className="mb-8 animate-fadeIn rounded-xl border border-primary-300 bg-primary-100 p-4 sm:p-5">
+          <StepPrompt label={overrideValue !== null ? 'Your monthly figures' : 'Monthly estimate'}>
+            {overrideValue !== null
+              ? 'Your plan uses the amount you entered. Reset it to use our estimate again.'
+              : selfEmployed
+                ? 'The tax estimate includes income tax, Social Security and Medicare. Business deductions and credits can change your final bill.'
+                : givingGross
+                  ? `We subtract estimated taxes${figures.hasDeductions ? ' and your workplace retirement contributions' : ''}. Health insurance and HSA deductions are excluded.${figures.hasDeductions ? '' : ' We’ll update take-home pay when you add workplace retirement contributions.'}`
+                  : 'We estimate pay before tax from your after-tax amount. Your retirement answers can refine this estimate.'}
+          </StepPrompt>
+          <div className="rounded-lg border border-primary-300 bg-onboarding-field p-4">
+            {selfEmployed ? (
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4 text-sm">
+                <div>
+                  <p className="mb-1 text-primary-600">You earn</p>
+                  <p className="font-bold text-primary-900">{money(grossMonthly)}/mo</p>
+                </div>
+                <div>
+                  <p className="mb-1 text-primary-600">Set aside for tax</p>
+                  <p className="font-bold text-rust-700">&minus;{money(setAside)}/mo</p>
+                </div>
+                <div>
+                  <p className="mb-1 text-primary-600">Yours to budget</p>
+                  <p className="font-bold text-accent-green-700">{money(netMonthly)}/mo</p>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <p className="mb-1 text-primary-600">{givingGross ? 'Before tax' : (netBeforeRetirement !== null ? 'After taxes, before retirement' : 'After taxes')}</p>
+                  <p className="font-bold text-primary-900">{money(enteredMonthly)}/mo</p>
+                </div>
+                <div>
+                  <p className="mb-1 text-primary-600">{givingGross ? 'Take-home' : 'Before tax'}</p>
+                  <p className="font-bold text-accent-green-700">{money(settledOther)}/mo</p>
+                </div>
+              </div>
+            )}
 
-          {hasBonusIncome === true && (
-            <div className="bg-primary-50 border-2 border-primary-300 rounded-xl p-4 mt-4 animate-fadeIn">
-              <label className="block text-sm font-semibold text-primary-700 mb-2">
-                Roughly how much per year (before taxes), on average?
+            {netBeforeRetirement !== null && (
+              <p className="mt-3 text-sm text-primary-700">
+                {figures.hasDeductions
+                  ? <>Estimated take-home after retirement contributions <strong>{money(netMonthly)}/mo</strong></>
+                  : 'Add workplace contributions in Retirement to refine your take-home pay.'}
+              </p>
+            )}
+
+            <details className="mt-3 border-t border-primary-200 pt-3 text-sm">
+              <summary className="cursor-pointer font-medium text-primary-700">
+                {overrideValue !== null ? 'Edit your amount' : 'Edit estimate'}
+              </summary>
+              <label htmlFor="income-override" className="mt-3 mb-2 block font-semibold text-primary-700">
+                {selfEmployed ? 'Monthly tax set-aside' : givingGross ? 'Monthly take-home after all deductions' : 'Monthly pay before tax'}
               </label>
               <div className="flex items-center gap-2">
-                <span className="text-xl sm:text-2xl font-bold text-primary-700">$</span>
+                <span className="font-bold text-primary-700">$</span>
                 <input
+                  id="income-override"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder={String(selfEmployed ? Math.max(0, enteredMonthly - estimatedOther) : estimatedOther)}
+                  value={override}
+                  onChange={(e) => setOverride(e.target.value.replace(/[^\d]/g, ''))}
+                  className="min-w-0 flex-1 rounded-lg border-2 border-primary-300 bg-onboarding-field p-2 font-bold focus:border-accent-green-600 focus:outline-none"
+                />
+                <span className="text-sm text-primary-600">/month</span>
+                {overrideValue !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setOverride('')}
+                    className="shrink-0 text-sm font-semibold text-primary-600 underline hover:text-primary-900"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </details>
+          </div>
+        </div>
+      )}
+
+      {/* A bonus is a windfall, not steady pay — kept out of the monthly
+          budget on purpose, and counted only toward gross, which is what
+          retirement percentages are set against. See getGrossMonthlyIncome
+          in budgetMath.js. */}
+      {frequency && isPayAmount(amount) && (
+        <div className="mb-8 animate-fadeIn">
+          <StepPrompt label="Any bonuses or other irregular income?">
+            Include commissions and occasional extra pay. We count these toward annual income and leave them out of your monthly budget.
+          </StepPrompt>
+          <OptionGrid options={BONUS_OPTIONS} selectedValue={hasBonusIncome} onChange={setHasBonusIncome} groupLabel="Any bonuses or other irregular income?" />
+
+          {hasBonusIncome === true && (
+            <div className="mt-4 animate-fadeIn rounded-xl border-2 border-primary-300 bg-primary-50 p-4">
+              <label htmlFor="bonus-amount" className="mb-2 block text-sm font-semibold text-primary-700">
+                Average yearly amount before tax
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-xl font-bold text-primary-700 sm:text-2xl">$</span>
+                <input
+                  id="bonus-amount"
                   type="text"
                   inputMode="numeric"
                   placeholder="5000"
                   value={annualBonusAmount}
                   onChange={(e) => setAnnualBonusAmount(e.target.value.replace(/[^\d]/g, ''))}
-                  className="flex-1 min-w-0 text-xl sm:text-2xl font-bold p-2 border-2 border-primary-300 rounded-lg focus:border-accent-green-600 focus:outline-none bg-white"
+                  className="min-w-0 flex-1 rounded-lg border-2 border-primary-300 bg-onboarding-field p-2 text-xl font-bold focus:border-accent-green-600 focus:outline-none sm:text-2xl"
                 />
               </div>
             </div>
@@ -298,98 +402,22 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
         </div>
       )}
 
-      {/* Tax Estimation — shown whenever nothing is withheld, not just for
-          the self-employed, since that's what actually determines whether
-          this money needs to be set aside. */}
-      {taxesWithheld === false && frequency && displayPaycheck > 0 && (
-        <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-4 sm:p-6 mb-6 animate-fadeIn">
-          <h3 className="font-bold text-primary-900 mb-3">Estimated Tax Percentage</h3>
-          <p className="text-sm text-primary-700 mb-4">
-            Since taxes aren&apos;t withheld from your paycheck, you&apos;ll want to set money aside
-            yourself — otherwise you could owe a large amount when you file. A common range is
-            25-35% of your income. Choose the percentage you plan to set aside.
-          </p>
-
-          <div className="flex items-center gap-2 sm:gap-4 mb-6">
-            {[25, 30, 35].map(percent => (
-              <button
-                key={percent}
-                onClick={() => setTaxPercentage(percent)}
-                className={`px-4 py-2 rounded-lg border-2 transition-all duration-300 ${
-                  taxPercentage === percent
-                    ? 'border-accent-green-600 bg-accent-green-50 shadow-lg scale-105 font-semibold'
-                    : 'border-primary-400 hover:border-primary-600 hover:bg-white bg-primary-50 hover:shadow-md hover:scale-102'
-                }`}
-              >
-                {percent}%
-              </button>
-            ))}
-          </div>
-
-          <div className="mb-4">
-            <label className="block text-sm font-semibold text-primary-700 mb-2">
-              Or enter custom percentage:
-            </label>
-            <div className="flex items-center">
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder="30"
-                value={taxPercentage}
-                onChange={(e) => {
-                  const value = e.target.value.replace(/[^\d]/g, '')
-                  if (value === '' || (parseInt(value) >= 0 && parseInt(value) <= 100)) {
-                    setTaxPercentage(value === '' ? '' : parseInt(value))
-                  }
-                }}
-                className="flex-1 text-xl font-bold p-2 border-2 border-primary-300 rounded-lg focus:border-amber-500 focus:outline-none bg-white"
-              />
-              <span className="text-primary-600 ml-2 font-semibold">%</span>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg p-4 border border-amber-300">
-            <div className="grid grid-cols-2 gap-4 text-sm mb-3">
-              <div>
-                <p className="text-primary-600 mb-1">Monthly Gross</p>
-                <p className="font-bold text-primary-900">${monthlyIncome.toLocaleString()}</p>
-              </div>
-              <div>
-                <p className="text-primary-600 mb-1">Taxes ({taxPercentage}%)</p>
-                <p className="font-bold text-rust-700">-${taxAmount.toLocaleString(undefined, {maximumFractionDigits: 0})}</p>
-              </div>
-            </div>
-            <div className="border-t border-primary-300 pt-3">
-              <p className="text-primary-600 text-sm mb-1">After-Tax Monthly</p>
-              <p className="text-xl font-bold text-accent-green-700">
-                ${afterTaxMonthly.toLocaleString(undefined, {maximumFractionDigits: 0})}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Leftover Preview */}
-      {journeyData.monthlyExpenses && frequency && taxesWithheld !== null && displayPaycheck > 0 && (
-        <div className={`rounded-xl p-4 mb-6 border-2 ${
+      {Boolean(journeyData.monthlyExpenses) && netMonthly > 0 && (
+        <div className={`mb-6 rounded-xl border-2 p-4 ${
           leftover >= 0
-            ? 'bg-gradient-to-r from-accent-green-50 to-accent-green-100 border-accent-green-700'
-            : 'bg-rust-50 border-rust-300'
+            ? 'border-accent-green-700 bg-accent-green-50'
+            : 'border-rust-300 bg-rust-50'
         }`}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs text-primary-700 mb-1">
-                After {taxesWithheld === false && `taxes and `}expenses{debtMinPayments > 0 ? ' & minimum debt payments' : ''} of ${totalExpenses.toLocaleString()}
-              </p>
-              <p className="text-xl font-bold">
-                {leftover >= 0 ? (
-                  <span className="text-accent-green-700">${leftover.toLocaleString(undefined, {maximumFractionDigits: 0})} left over per month</span>
-                ) : (
-                  <span className="text-rust-700">${Math.abs(leftover).toLocaleString(undefined, {maximumFractionDigits: 0})} short per month</span>
-                )}
-              </p>
-            </div>
-          </div>
+          <p className="mb-1 text-xs text-primary-700">
+            After expenses{debtMinPayments > 0 ? ' & minimum debt payments' : ''} of {money(totalExpenses)}
+          </p>
+          <p className="text-xl font-bold">
+            {leftover >= 0 ? (
+              <span className="text-accent-green-700">{money(leftover)} left over per month</span>
+            ) : (
+              <span className="text-rust-700">{money(Math.abs(leftover))} short per month</span>
+            )}
+          </p>
         </div>
       )}
 

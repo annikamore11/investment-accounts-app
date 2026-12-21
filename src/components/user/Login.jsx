@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useOauth, useSignInWithGoogle } from '@convex-dev/auth/methods/google/react'
 import { useSignInWithUsernamePasskey } from '@convex-dev/auth/methods/username-passkey/react'
 import { Fingerprint } from 'lucide-react'
 import { api } from '../../../convex/_generated/api'
 import { useAuth } from '@/context/AuthContext'
+import { useChrome } from '@/context/ChromeContext'
 import { signInDestination } from '@/utils/signInRedirect'
 import PlaneGlyph from '../PlaneGlyph'
 import EmailCodeForm from './EmailCodeForm'
@@ -27,8 +29,21 @@ const googleErrors = {
   INVALID_FLOW: 'This Google sign-in link is no longer valid. Please start again.',
 }
 
+// Same shell for the loading state and the form, so nothing shifts when the
+// auth check settles. Navbar hides itself on /login; the wordmark here is the
+// only way back to the marketing page, so it stays in both states.
+const AuthScreen = ({ children }) => (
+  <div className="journey-theme plan-type plan-readable plan-background flex min-h-dvh flex-col items-center justify-center px-5 py-12">
+    <Link href="/" aria-label="FundJoi home" className="mb-5 inline-flex items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-plan-action">
+      <Image src="/assets/logo/Title.svg" alt="" width={96} height={96} className="brand-logo size-20" />
+    </Link>
+    {children}
+  </div>
+)
+
 export default function Login() {
   const { user, loading } = useAuth()
+  const { setHideFooter } = useChrome()
   const router = useRouter()
   const search = useSearchParams()
   const isSignup = search.get('mode') === 'signup'
@@ -40,8 +55,15 @@ export default function Login() {
   const [googlePending, setGooglePending] = useState(false)
   const [googleStartError, setGoogleStartError] = useState(false)
 
+  // The marketing footer below a full-height, centred sign-in card is just
+  // extra scroll under a screen that is meant to be self-contained.
   useEffect(() => {
-    if (!loading && user) router.replace(signInDestination(next, user.startPage))
+    setHideFooter(true)
+    return () => setHideFooter(false)
+  }, [setHideFooter])
+
+  useEffect(() => {
+    if (!loading && user) router.replace(signInDestination(next))
   }, [loading, next, user, router])
 
   const handleGoogleSignIn = async () => {
@@ -49,8 +71,14 @@ export default function Login() {
     setGooglePending(true)
     try {
       const result = await signInWithGoogle()
+      // Starting the flow only ever fails on a developer or environment
+      // error — an origin missing from allowedRedirectOrigins, credentials
+      // absent — so the cause is the one thing that can lead to a fix. The
+      // visitor can't act on it, so it goes to the console, not the page.
+      if (result.status === 'error') console.error('Google sign-in could not start.', result.userError?.cause ?? result.userError)
       setGoogleStartError(result.status === 'error')
-    } catch {
+    } catch (cause) {
+      console.error('Google sign-in could not start.', cause)
       setGoogleStartError(true)
     } finally {
       setGooglePending(false)
@@ -59,11 +87,11 @@ export default function Login() {
 
   if (loading || user) {
     return (
-      <div className="journey-theme flex min-h-screen items-center justify-center dawn-background">
+      <AuthScreen>
         <span className="plane-ready-for-takeoff-wrap">
-          <PlaneGlyph className="h-9 w-16 text-canvas-muted plane-ready-for-takeoff" />
+          <PlaneGlyph className="h-9 w-16 text-canvas-subtle plane-ready-for-takeoff" />
         </span>
-      </div>
+      </AuthScreen>
     )
   }
 
@@ -72,19 +100,26 @@ export default function Login() {
     : flowError && (googleErrors[flowError.error] ?? 'Couldn’t complete Google sign-in. Please try again.')
 
   return (
-    <div className="journey-theme dawn-background flex min-h-screen items-center justify-center px-3 pb-12 pt-24 sm:px-6">
-      <div className="w-full max-w-md space-y-5 rounded-2xl bg-primary-50 px-4 py-6 text-primary-900 shadow-xl sm:p-8">
+    <AuthScreen>
+      <div className="plan-surface w-full max-w-md space-y-6 border border-chrome-border text-canvas-text">
         <div>
-          <h1 className="font-display text-2xl font-semibold">{isSignup ? 'Create your free account' : 'Continue your Financial Flight Path'}</h1>
-          {isSignup && <p className="mt-2 text-sm text-primary-700">Your account gives you access to everything on FundJoi, for free.</p>}
+          <h1 className="text-3xl font-semibold tracking-tight text-canvas-heading">
+            {isSignup ? 'Create your free account' : 'Welcome back'}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-canvas-muted">
+            {isSignup
+              ? 'Your account gives you access to everything on FundJoi, for free.'
+              : 'Sign in to pick up your Financial Flight Path where you left off.'}
+          </p>
         </div>
+
         <div>
           <button
             type="button"
             onClick={handleGoogleSignIn}
             disabled={Boolean(emailPending) || googlePending}
             aria-busy={googlePending}
-            className="flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-primary-500 bg-white px-3 font-semibold text-primary-900 transition hover:border-accent-green-600 hover:shadow-sm disabled:opacity-60"
+            className="flex min-h-12 w-full items-center justify-center gap-2.5 rounded-full border border-chrome-border bg-chrome px-4 text-base font-semibold text-canvas-heading transition-colors hover:bg-chrome-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-plan-action disabled:opacity-50"
           >
             <Image
               src="/assets/logo/google-g.png"
@@ -96,13 +131,20 @@ export default function Login() {
             />
             {googlePending ? 'Connecting to Google…' : 'Continue with Google'}
           </button>
-          {!googlePending && googleMessage && <p role="alert" className="mt-2 text-sm text-rust-700">{googleMessage}</p>}
+          {!googlePending && googleMessage && <p role="alert" className="mt-2 text-sm text-plan-warning">{googleMessage}</p>}
         </div>
+
+        <div aria-hidden="true" className="flex items-center gap-3 text-xs font-medium tracking-widest text-canvas-subtle uppercase">
+          <span className="h-px flex-1 bg-chrome-border" />
+          or
+          <span className="h-px flex-1 bg-chrome-border" />
+        </div>
+
         {isLegacyPasskey
           ? <LegacyPasskeyForm disabled={googlePending} />
           : <EmailCodeForm pending={emailPending} setPending={setEmailPending} disabled={googlePending} />}
       </div>
-    </div>
+    </AuthScreen>
   )
 }
 
@@ -127,13 +169,13 @@ function LegacyPasskeyForm({ disabled }) {
   if (failure?.error === 'USERNAME_TOO_LONG') message = `Use at most ${failure.maximumLength} characters for your username.`
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 border-t border-primary-300 pt-4">
+    <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label htmlFor="username" className="block text-sm font-semibold">Username</label>
-        <input id="username" name="username" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} required disabled={pending || disabled} value={username} onChange={(event) => { setUsername(event.target.value); setError(null) }} className="mt-1.5 min-h-11 w-full rounded-lg border border-primary-400 bg-white px-3 text-primary-900" />
+        <label htmlFor="username" className="block text-sm font-medium text-canvas-heading">Username</label>
+        <input id="username" name="username" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false} required disabled={pending || disabled} value={username} onChange={(event) => { setUsername(event.target.value); setError(null) }} className="mt-1.5 min-h-12 w-full rounded-lg border border-chrome-border bg-chrome px-3 py-2 text-base text-canvas-heading" />
       </div>
-      {message && <p role="alert" className="text-sm text-rust-700">{message}</p>}
-      <button type="submit" disabled={pending || disabled || !username.trim()} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent-green-600 px-4 font-semibold text-white hover:bg-accent-green-700 disabled:opacity-60">
+      {message && <p role="alert" className="text-sm text-plan-warning">{message}</p>}
+      <button type="submit" disabled={pending || disabled || !username.trim()} className="plan-action w-full rounded-full disabled:opacity-50" >
         <Fingerprint className="size-5" aria-hidden="true" />
         {pending ? 'Waiting for your passkey…' : 'Continue with a passkey'}
       </button>

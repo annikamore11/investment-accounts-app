@@ -1,95 +1,123 @@
 'use client'
 
-import { getMonthlyIncome, hasTaxesWithheld } from '@/utils/budgetMath'
-import TopicPageShell from './TopicPageShell'
-import { AmountField } from './InlineFields'
-import { CashflowPanel, IncomePanel, SpendingPanel } from './BudgetDashboard'
+import { Banknote, CalendarDays, CreditCard, Pencil, Wallet } from 'lucide-react'
+import { formatCents, getConfirmedPaycheckPlan, getPayAfterTaxSetAside, getTakeHomeBreakdown } from '@/utils/paycheckPlan'
+import TopicPageShell, { formatDollars } from './TopicPageShell'
+import { PlanUpdateButton } from './PlanUpdateActions'
+import { Panel } from './TopicPanels'
+import { CashflowPanel, DebtPanel, IncomePanel, SpendingPanel } from './BudgetDashboard'
+import IncomeChangeNotice from './IncomeChangeNotice'
+import PaycheckPlan from './PaycheckPlan'
+import PlanActionCard from './PlanActionCard'
 
 // The flightPlan.js tier that belongs to this topic — same tier data the
 // main dashboard uses, just filtered down to the one relevant here.
 const TOPIC_TIER_IDS = ['pay-down-high-interest-debt']
 
-// Only for the empty state: there's nothing on the page to click yet, so
-// this asks for the two figures outright. Once they exist, every one of
-// them is edited where it's shown instead (see EditableMoney) — no
-// separate "update your info" screen to go hunting for.
-const FirstNumbersPanel = ({ journeyData, incomeField, onUpdate }) => (
-  <div className="card space-y-3">
-    <h2 className="font-bold text-primary-900">Add your numbers</h2>
-    <p className="text-sm text-primary-600">
-      Put these in and this page fills in with your cashflow. You can change them here any time.
+const EMPLOYMENT_LABELS = {
+  'employed-company': 'Employed at a company',
+  'self-employed': 'Self-employed',
+  unemployed: 'Not currently working',
+}
+
+const WorkPanel = ({ journeyData, needsIncomeUpdate }) => (
+  <Panel title="Your work" step="Work and age">
+    <p className="mt-1 text-sm text-canvas-muted">
+      {EMPLOYMENT_LABELS[journeyData.employment] || 'Employment details not recorded'}
+      {journeyData.hasEmployer401k === true && ' · Workplace retirement plan'}
     </p>
-    <AmountField
-      label="Monthly take-home income"
-      value={journeyData[incomeField]}
-      onSave={(value) => onUpdate(incomeField, value)}
-    />
-    <AmountField
-      label="Monthly expenses"
-      value={journeyData.monthlyExpenses}
-      onSave={(value) => onUpdate('monthlyExpenses', value)}
-    />
-  </div>
+    {needsIncomeUpdate && (
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-plan-highlight-surface px-3 py-2">
+        <p className="text-sm font-medium text-canvas-heading">Your work details changed. Update your pay next.</p>
+        <PlanUpdateButton step="Income" followUp />
+      </div>
+    )}
+  </Panel>
 )
 
-// Always reachable from the sidebar, whether or not this section of Set Up
-// has even been started — someone who hasn't answered income/expense
-// questions yet just sees a prompt for the two numbers. Everything on this
-// page is editable in place, so nothing here bounces back into Set Up.
-const BudgetTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, onBack }) => {
+const BudgetTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionState, onStartSetup, onRedoSetup, onReviewStep, incomeNotice, onAcknowledgeIncomeChange, viewId, onChangeView, cashflow, retirementKnown, onOpenRetirement, onOpenAutomation, onOpenGlossary, pendingAccountSetup, onOpenAccountSetup, onOpenHome }) => {
   const tiers = plan.tiers.filter((tier) => TOPIC_TIER_IDS.includes(tier.id))
-  // Matches getMonthlyIncome's own branch — editing has to write back to
-  // whichever field it's actually reading from.
-  const incomeField = hasTaxesWithheld(journeyData) ? 'monthlyIncome' : 'netIncomeSelfEmployed'
-  const hasFigures = getMonthlyIncome(journeyData) > 0 || (journeyData.monthlyExpenses || 0) > 0
-
-  // Nothing to show yet — a tab bar over empty panels would be worse than
-  // one clear way in, so the page stays single-panel until there are
-  // figures to split up.
-  if (!hasFigures) {
-    return (
-      <TopicPageShell
-        title="Budget & Income"
-        tiers={tiers}
-        journeyData={journeyData}
-        onUpdate={onUpdate}
-        onOpenGuide={onOpenGuide}
-        onBack={onBack}
-      >
-        <FirstNumbersPanel journeyData={journeyData} incomeField={incomeField} onUpdate={onUpdate} />
-        <div className="mb-4" />
-      </TopicPageShell>
-    )
-  }
+  const { expenses, debtMinPayments, freeToInvest, iraMonthly, provisional, hasIncome, hasSpending, status } = cashflow
+  const needsIncomeUpdate = sectionState?.reviewSteps.some(({ name, needsUpdate }) => name === 'Income' && needsUpdate)
+  const hasCashflow = status !== 'unknown'
+  const paycheckPlan = getConfirmedPaycheckPlan(journeyData, cashflow, retirementKnown)
+  const shortfall = status === 'shortfall' && !paycheckPlan
+  const bufferCents = paycheckPlan ? getTakeHomeBreakdown(cashflow, paycheckPlan.allocations).bufferCents : null
+  const metrics = [
+    {
+      label: paycheckPlan ? 'Monthly checking buffer' : shortfall ? 'Monthly shortfall' : 'Available each month',
+      value: paycheckPlan ? formatCents(bufferCents) : hasCashflow ? formatDollars(Math.abs(freeToInvest)) : null,
+      caption: paycheckPlan ? 'After expenses and savings in your confirmed plan' : hasCashflow
+        ? `${provisional ? 'Estimated after' : 'After'} bills, debt minimums${iraMonthly > 0 ? ', and your Roth IRA' : ''}`
+        : undefined,
+      warning: shortfall,
+    },
+    {
+      label: cashflow.taxesWithheld === false ? 'Pay after tax set-aside' : 'Monthly take-home',
+      value: hasIncome ? formatDollars(getPayAfterTaxSetAside(cashflow, paycheckPlan?.allocations)) : null,
+      caption: hasIncome ? (cashflow.taxesWithheld === false ? 'Each month, before bills and savings' : 'After taxes and payroll deductions') : 'Add or update your pay below',
+    },
+    { label: 'Monthly bills and debt', value: hasSpending ? formatDollars(expenses + debtMinPayments) : null },
+  ]
+  const views = [
+    {
+      id: 'budget', label: 'Your monthly budget', description: 'What you spend, and what is left', title: 'My budget', icon: Wallet,
+      content: <>{hasCashflow && <CashflowPanel journeyData={journeyData} paycheckPlan={paycheckPlan} />}<SpendingPanel journeyData={journeyData} /></>,
+    },
+    {
+      id: 'pay', label: 'Where your pay goes', primaryLabel: 'See where your pay goes', description: 'Take-home pay, and what it is already committed to', title: 'Where my pay goes', icon: Banknote,
+      content: <>
+        <IncomeChangeNotice notice={incomeNotice} onAcknowledge={onAcknowledgeIncomeChange} />
+        <IncomePanel journeyData={journeyData} paycheckPlan={paycheckPlan} onOpenPaycheckPlan={() => onChangeView('paycheck-plan')} />
+      </>,
+    },
+    {
+      id: 'debt', label: 'Your debts', description: 'Balances, rates and minimum payments', title: 'My debt', icon: CreditCard, tierIds: TOPIC_TIER_IDS,
+      content: <DebtPanel journeyData={journeyData} />,
+    },
+    {
+      id: 'paycheck-plan', label: 'Your Paycheck Plan', primaryLabel: 'Build your Paycheck Plan', description: 'Decide what each payday is for, and see what is left over', title: 'Paycheck Plan', icon: CalendarDays,
+      content: pendingAccountSetup ? (
+        <PlanActionCard title={pendingAccountSetup.title} description={pendingAccountSetup.reason} label={pendingAccountSetup.action} onClick={() => onOpenAccountSetup(pendingAccountSetup)} />
+      ) : <PaycheckPlan key={journeyData.payFrequency} {...{ journeyData, cashflow, retirementKnown, onUpdate, onChangeView, onOpenRetirement, onOpenAutomation, onOpenAccountSetup, onOpenHome }} />,
+    },
+    {
+      id: 'info', label: 'Update your answers', title: 'Update your answers', icon: Pencil, quiet: true,
+      content: <>
+        <WorkPanel journeyData={journeyData} needsIncomeUpdate={needsIncomeUpdate} />
+        <Panel title="Change an answer">
+          <div className="mt-2 flex flex-wrap gap-3">
+            <PlanUpdateButton step="Income" />
+            <PlanUpdateButton step="Monthly spending" />
+            <PlanUpdateButton step="Debt" />
+          </div>
+        </Panel>
+      </>,
+    },
+  ]
+  const nextStep = shortfall
+    ? { label: 'Review your monthly budget', description: 'Your recorded expenses and contributions exceed your take-home pay.', view: 'budget' }
+    : incomeNotice ? { label: 'See what changed in your pay breakdown', view: 'pay' }
+      : !paycheckPlan && status === 'balanced' ? { label: 'Review your paycheck plan', description: 'Your take-home pay is already assigned.', view: 'paycheck-plan' } : null
 
   return (
     <TopicPageShell
+      onOpenGlossary={onOpenGlossary}
       title="Budget & Income"
+      metrics={metrics}
       tiers={tiers}
       journeyData={journeyData}
       onUpdate={onUpdate}
       onOpenGuide={onOpenGuide}
-      onBack={onBack}
-      tabs={[
-        {
-          id: 'budget',
-          label: 'Budget',
-          // Cashflow and where it goes are one story — what's coming in
-          // against what's going out, then the breakdown of the going-out
-          // half — so they read in one scroll rather than across a tab.
-          content: (
-            <>
-              <CashflowPanel journeyData={journeyData} incomeField={incomeField} onUpdate={onUpdate} />
-              <SpendingPanel journeyData={journeyData} onUpdate={onUpdate} />
-            </>
-          ),
-        },
-        {
-          id: 'income',
-          label: 'Income',
-          content: <IncomePanel journeyData={journeyData} incomeField={incomeField} onUpdate={onUpdate} />,
-        },
-      ]}
+      sectionState={sectionState}
+      onStartSetup={onStartSetup}
+      onRedoSetup={onRedoSetup}
+      onReviewStep={onReviewStep}
+      views={views}
+      viewId={viewId}
+      onChangeView={onChangeView}
+      nextStep={nextStep}
+      primaryViewId={paycheckPlan ? 'pay' : 'paycheck-plan'}
     />
   )
 }

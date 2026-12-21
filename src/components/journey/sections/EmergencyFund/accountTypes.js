@@ -2,36 +2,84 @@
 // persisted in journeyData, so don't rename them without a migration.
 export const FIDELITY = 'Fidelity Investments'
 
-// Institutions are free text everywhere in this app, not a fixed list, so
-// substring matching is the only way to tell. Shared here so each place
-// that cares (EmergencyFundSummary, RetirementInstitutionsCheck,
-// flightPlan) checks the same way.
+// Older saved plans can contain typed provider names such as Fidelity Investments.
 export const isFidelity = (institution) =>
   typeof institution === 'string' && institution.toLowerCase().includes('fidelity')
 
 export const isVanguard = (institution) =>
   typeof institution === 'string' && institution.toLowerCase().includes('vanguard')
 
-export const ACCOUNT_TYPES = [
-  { value: 'money-market', label: 'Money Market Fund (SPAXX)' },
-  { value: 'money-market-other', label: 'Money Market Fund (Other)' },
-  { value: 'high-yield-savings', label: 'High-Yield Savings Account' },
-  { value: 'bank', label: 'Traditional Bank Account' },
-  { value: 'other', label: 'Other' },
+export const EMERGENCY_ACCOUNTS = [
+  {
+    value: 'checking', label: 'Checking account',
+    tip: 'Checking is convenient for bills but may pay little or no interest. A separate savings account can also help you avoid spending your emergency cash.',
+  },
+  {
+    value: 'traditional', label: 'Regular savings',
+    tip: 'Look for the annual percentage yield (APY) on your statement. It tells you how much interest your savings would earn in a year if the rate stayed the same.',
+  },
+  {
+    value: 'high-yield-savings', label: 'High-yield savings',
+    tip: 'You may already have a competitive rate. Check your annual percentage yield (APY) and how quickly you can transfer money to checking.',
+  },
+  {
+    value: 'money-market-deposit', label: 'Money market deposit account',
+    tip: 'This is a bank or credit union deposit. Check its interest rate, minimum balance and withdrawal rules.',
+  },
+  {
+    value: 'money-market', label: 'Fidelity SPAXX',
+    tip: 'SPAXX invests in short-term securities. Its yield changes, and transfers to your bank can take time.',
+    institution: FIDELITY,
+  },
+  {
+    value: 'fidelity-sweep', label: 'Fidelity FDIC deposit sweep',
+    tip: 'Fidelity places this cash at participating banks. Check your rate and any other deposits at those banks when reviewing insurance limits.',
+    institution: FIDELITY,
+  },
+  {
+    value: 'money-market-other', label: 'Other money market fund',
+    tip: 'Check the fund’s current yield and how quickly you can withdraw cash. The yield can change, and the fund has no deposit insurance.',
+  },
+  {
+    value: 'other', label: 'Other or not sure',
+    tip: 'Check your statement for the account name, what it earns and when you can withdraw your money.',
+  },
 ]
 
-// Options offered when someone tells us about a fund they already have.
-// Money market and high-yield savings are collapsed into one option here
-// (unlike ACCOUNT_TYPES below, which distinguishes them for someone setting
-// up a NEW account) — for someone reporting what they already have, the
-// distinction isn't worth an extra decision; both earn a real rate and get
-// the same guidance either way.
-export const EXISTING_ACCOUNT_TYPES = [
-  { value: 'high-yield-money-market', label: 'High Yield / Money Market' },
-  { value: 'traditional', label: 'Traditional Savings' },
-  { value: 'checking', label: 'Checking Account' },
-  { value: 'other', label: 'Other' },
-]
+export const emergencyAccount = (type) => EMERGENCY_ACCOUNTS.find(({ value }) => value === type)
 
-export const accountTypeLabel = (value) =>
-  [...ACCOUNT_TYPES, ...EXISTING_ACCOUNT_TYPES].find(t => t.value === value)?.label || value
+// An intended move alone doesn't establish that the account is open.
+export const hasFidelityEmergencyFund = (data) => data.hasEmergencyFund === true && isFidelity(
+  data.existingEmergencyFundInstitution || emergencyAccount(data.existingEmergencyFundType)?.institution
+)
+
+// Older plans grouped high-yield deposits and money market funds together.
+// Let the owner clarify the type without inferring a fund or insurance coverage.
+export const emergencyAccountLabel = (type) => {
+  if (type === 'high-yield-money-market') return 'High-yield or money market'
+  if (type === 'bank') return 'Bank account'
+  return emergencyAccount(type)?.label
+}
+
+export function emergencyAccountFields(previous, hasAccount, type, balance) {
+  const fields = { hasEmergencyFund: hasAccount, emergencyFundCurrentAmount: Number(balance) }
+  if (!hasAccount) {
+    return {
+      ...fields,
+      existingEmergencyFundType: '',
+      existingEmergencyFundInstitution: '',
+      moveToFidelity: null,
+      emergencyAccountSetupDeferred: previous.hasEmergencyFund === false && previous.emergencyAccountSetupDeferred === true,
+    }
+  }
+
+  const unchanged = previous.hasEmergencyFund === true && previous.existingEmergencyFundType === type
+  const provider = emergencyAccount(type)?.institution
+  return {
+    ...fields,
+    existingEmergencyFundType: type,
+    existingEmergencyFundInstitution: provider || (unchanged ? previous.existingEmergencyFundInstitution || '' : ''),
+    emergencyAccountSetupDeferred: false,
+    moveToFidelity: provider ? null : (previous.moveToFidelity ?? null),
+  }
+}

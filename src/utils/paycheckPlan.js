@@ -1,0 +1,198 @@
+import { getGoalTimeline } from '@/utils/accountSetup'
+import { getBudgetCashflow } from '@/utils/budgetMath'
+
+export const EXTRA_PAYCHECK_BUCKETS = [
+  { id: 'retirement', label: 'Extra retirement savings' },
+  { id: 'emergency', label: 'Emergency savings' },
+  { id: 'goal', label: 'Other goals' },
+]
+
+export function getPaycheckBuckets(cashflow) {
+  return [
+    ...(cashflow.taxesWithheld === false ? [{ id: 'tax', label: 'Tax set-aside' }] : []),
+    { id: 'roth', label: 'Roth IRA' },
+    ...EXTRA_PAYCHECK_BUCKETS,
+  ]
+}
+
+export function getPaycheckAmounts(cashflow, allocations) {
+  const defaults = { tax: Math.round(cashflow.tax * 100), roth: Math.round(cashflow.iraMonthly * 100) }
+  return Object.fromEntries(getPaycheckBuckets(cashflow).map(({ id }) => [id, allocations?.[id] ?? defaults[id] ?? 0]))
+}
+
+export function needsPaycheckTimingReview(cashflow, allocations) {
+  const defaults = getPaycheckAmounts(cashflow)
+  return Object.entries(allocations).some(([id, amount]) => amount !== defaults[id])
+}
+
+export function getPayAfterTaxSetAside(cashflow, allocations) {
+  if (cashflow.taxesWithheld !== false || allocations?.tax == null) return cashflow.net
+  return (Math.round(cashflow.net * 100) + Math.round(cashflow.tax * 100) - allocations.tax) / 100
+}
+
+export const formatCents = (cents) => new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', maximumFractionDigits: cents % 100 === 0 ? 0 : 2,
+}).format(cents / 100)
+
+export function getPaycheckPlanBasis(data, cashflow) {
+  const goal = data.investingGoals?.[0]
+  return JSON.stringify([
+    cashflow.net, cashflow.expenses, cashflow.debtMinPayments, cashflow.iraMonthly, cashflow.tax, cashflow.deductions,
+    data.payFrequency, data.planFocus?.kind, data.planFocus?.backup, data.planFocus?.retirementAge,
+    data.emergencyFundGoal, goal?.name, goal?.amount, goal?.timeframe,
+    // Keep confirmed plans from before balance tracking valid at $0.
+    ...(goal?.savedCents > 0 ? [goal.savedCents] : []),
+  ])
+}
+
+// Read the same snapshot that invalidates a previously confirmed plan.
+// Older or unrecognized snapshots still get the standard review prompt.
+export function getGoalPlanChange(data) {
+  const goal = data.investingGoals?.[0]
+  if (!goal?.name || !data.paycheckPlan?.basis) return null
+  let basis
+  try {
+    basis = JSON.parse(data.paycheckPlan.basis)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(basis) || ![14, 15].includes(basis.length)) return null
+  const [name, amount, timeframe, savedCents = 0] = basis.slice(11)
+  if (name === goal.name && amount === goal.amount && timeframe === goal.timeframe && savedCents === (goal.savedCents ?? 0)) return null
+
+  const previous = getGoalTimeline({ amount, timeframe, savedCents }).monthlyTarget
+  const target = getGoalTimeline(goal).monthlyTarget
+  const priorCents = data.paycheckPlan.allocations?.goal ?? 0
+  const targetCents = target == null ? null : target * 100
+  const sameGoal = name === goal.name
+  const message = target == null
+    ? `Your goal for ${goal.name} changed. Review how much you want to set aside each month.`
+    : sameGoal && previous != null && previous !== target
+      ? `Your monthly target for ${goal.name} changed from ${formatCents(previous * 100)} to ${formatCents(targetCents)}.`
+      : `Your target for ${goal.name} is ${formatCents(targetCents)} a month.`
+  return { message, targetCents, priorCents, followedTarget: sameGoal && previous != null && priorCents === previous * 100 }
+}
+
+// Only adjust the editable draft when the previous allocation matched the
+// target and the new amount fits. Confirmation is still a separate action.
+export function getPaycheckDraft(data, cashflow) {
+  const amounts = getPaycheckAmounts(cashflow, data.paycheckPlan?.allocations)
+  const change = getGoalPlanChange(data)
+  if (!change?.followedTarget || !Number.isSafeInteger(change.targetCents)) return amounts
+  const updated = { ...amounts, goal: change.targetCents }
+  return getTakeHomeBreakdown(cashflow, updated).bufferCents >= 0 ? updated : amounts
+}
+
+export function getExampleSplit(availableCents, primary, includeEmergency, includeGoal) {
+  const priorities = EXTRA_PAYCHECK_BUCKETS.filter(({ id }) => (
+    id === primary || id === 'retirement' || (id === 'emergency' ? includeEmergency : includeGoal)
+  ))
+  return Object.fromEntries(EXTRA_PAYCHECK_BUCKETS.map(({ id }) => [
+    id, Math.floor(Math.max(0, availableCents) * (id === primary ? 60 : priorities.some((bucket) => bucket.id === id) ? 15 : 0) / 100),
+  ]))
+}
+
+export function parsePlanAmount(value) {
+  if (!/^\d*(?:\.\d{0,2})?$/.test(value) || value === '.') return null
+  const cents = Math.round(Number(value) * 100)
+  return Number.isSafeInteger(cents) && cents >= 0 ? cents : null
+}
+
+// A blank balance is unknown. Keep it distinct from an explicit $0.
+export function parseBalanceCents(value) {
+  const text = value.trim().replace(/^\$\s*/, '')
+  if (!text) return null
+  const grouped = /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(text)
+  return parsePlanAmount(grouped ? text.replaceAll(',', '') : text)
+}
+
+export function toMonthlyPlanCents(value, payPeriods) {
+  const cents = parsePlanAmount(value)
+  if (cents === null) return null
+  const monthly = Math.round(cents * payPeriods)
+  return Number.isSafeInteger(monthly) ? monthly : null
+}
+
+export function displayPlanAmount(value, sourcePeriods, displayPeriods) {
+  if (sourcePeriods === displayPeriods) return value
+  const monthly = toMonthlyPlanCents(value, sourcePeriods)
+  if (monthly === null) return value
+  const cents = Math.round(monthly / displayPeriods)
+  return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)
+}
+
+export function getAutomationSchedule(cents, frequency, firstShare) {
+  if (frequency === 'semimonthly') {
+    const first = Math.floor(cents * firstShare / 100)
+    return [first, cents - first]
+  }
+  if (frequency === 'weekly' || frequency === 'biweekly') {
+    // Keep a fixed transfer within the monthly plan even in a five- or
+    // three-paycheck month. The unused portion stays in checking.
+    return [Math.floor(cents / (frequency === 'weekly' ? 5 : 3))]
+  }
+  return [cents]
+}
+
+export function isCurrentPaycheckPlan(plan, basis, cashflow) {
+  if (!plan || !plan.allocations || plan.basis !== basis || cashflow.status === 'unknown') return false
+  if (plan.taxesWithheld != null && plan.taxesWithheld !== cashflow.taxesWithheld) return false
+  const amounts = getPaycheckAmounts(cashflow, plan.allocations)
+  return Object.values(amounts).every((amount) => Number.isSafeInteger(amount) && amount >= 0)
+    && getTakeHomeBreakdown(cashflow, amounts).bufferCents >= 0
+    && Number.isInteger(plan.firstShare) && plan.firstShare >= 0 && plan.firstShare <= 100
+}
+
+export function getConfirmedPaycheckPlan(data, cashflow, retirementKnown) {
+  const plan = data.paycheckPlan
+  if (!isCurrentPaycheckPlan(plan, getPaycheckPlanBasis(data, cashflow), cashflow)) return null
+  const allocations = getPaycheckAmounts(cashflow, plan.allocations)
+  if ((needsPaycheckTimingReview(cashflow, allocations) || plan.firstShare !== 50) && (!cashflow.hasDebtInfo || !retirementKnown)) return null
+  return { ...plan, allocations }
+}
+
+// Dashboard, account navigation and direct links all use the same checks
+// as the plan editor, including when the saved plan needs reconfirmation.
+export function getPaycheckPlanState(data, sections) {
+  const cashflow = getBudgetCashflow(data, sections.find(({ id }) => id === 'budget'))
+  const retirement = sections.find(({ id }) => id === 'retirement')
+  const answered = (name) => {
+    const index = retirement?.steps.findIndex((step) => step.name === name)
+    return index >= 0 && retirement.answered.includes(index) && !retirement.stale.includes(index)
+  }
+  const retirementKnown = answered('Other retirement savings')
+    && (data.hasEmployer401k === false || ['self-employed', 'unemployed'].includes(data.employment)
+      || answered('401(k) details'))
+  return { cashflow, retirementKnown, confirmedPlan: getConfirmedPaycheckPlan(data, cashflow, retirementKnown) }
+}
+
+export function getTakeHomeBreakdown(cashflow, allocations, goalName, periods = 1) {
+  const amounts = getPaycheckAmounts(cashflow, allocations)
+  const monthlyRows = [
+    ...(cashflow.taxesWithheld === false ? [{ id: 'tax', label: 'Tax set-aside', cents: amounts.tax }] : []),
+    { id: 'living', label: 'Living expenses', cents: Math.round(cashflow.expenses * 100) },
+    { id: 'debt', label: 'Minimum debt payments', cents: Math.round(cashflow.debtMinPayments * 100) },
+    { id: 'roth', label: 'Roth IRA', cents: amounts.roth },
+    ...EXTRA_PAYCHECK_BUCKETS.map(({ id, label }) => ({
+      id,
+      label: id === 'goal' && goalName ? goalName : label,
+      cents: amounts[id],
+    })),
+  ]
+  // Self-employed income is stored after the original set-aside. Put that
+  // amount back once, then subtract the set-aside chosen in this plan.
+  const payReceivedCents = Math.round(cashflow.net * 100) + (cashflow.taxesWithheld === false ? Math.round(cashflow.tax * 100) : 0)
+  const takeHomeCents = Math.round(payReceivedCents / periods)
+  let assignedMonthly = 0
+  let assignedPerPeriod = 0
+  // Round cumulative amounts to keep the displayed split and buffer in
+  // balance, even when showing an average across several paychecks.
+  const rows = monthlyRows.filter(({ cents, id }) => cents > 0 || id === 'tax' || id === 'roth').map((row) => {
+    assignedMonthly += row.cents
+    const nextAssigned = Math.round(assignedMonthly / periods)
+    const cents = nextAssigned - assignedPerPeriod
+    assignedPerPeriod = nextAssigned
+    return { ...row, cents }
+  })
+  return { takeHomeCents, rows, bufferCents: takeHomeCents - assignedPerPeriod }
+}

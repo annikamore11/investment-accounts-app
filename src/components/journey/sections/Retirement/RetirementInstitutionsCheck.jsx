@@ -2,129 +2,99 @@
 
 import { useState } from 'react'
 import StepContainer from '@/components/ui/StepContainer'
+import StepPrompt from '@/components/ui/StepPrompt'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
-import InfoBox from '@/components/ui/InfoBox'
 import useStepTransition from '@/hooks/useStepTransition'
+import { isFidelity } from '../EmergencyFund/accountTypes'
+import { ROTH_PROVIDERS, WORKPLACE_PROVIDERS, UNKNOWN_PROVIDER, savedProvider } from './providers'
 
 const MOVE_OPTIONS = [
   { value: true, label: 'Yes' },
   { value: false, label: 'No' },
 ]
 
-// Same substring match EmergencyFundSummary.jsx uses for its own
-// isFidelity/isVanguard checks — institutions are free text everywhere in
-// this app, not a fixed list, so there's no exact-match id to compare.
-const isFidelity = (institution) =>
-  typeof institution === 'string' && institution.toLowerCase().includes('fidelity')
-
-// Emergency Fund stores "where it is" differently depending on which
-// branch the user took: emergencyFundInstitution defaults to Fidelity when
-// they set one up fresh (hasEmergencyFund === false), while
-// existingEmergencyFundInstitution is what they typed in for an account
-// they already had. moveToFidelity covers the case where they already had
-// one elsewhere and chose to move it.
-const isEmergencyFundAtFidelity = (journeyData) => {
-  if (journeyData.hasEmergencyFund === false) return true
-  if (journeyData.hasEmergencyFund === true) {
-    return isFidelity(journeyData.existingEmergencyFundInstitution) || journeyData.moveToFidelity === true
-  }
-  return false
+function ProviderSelect({ id, label, providers, previous, value, onChange }) {
+  const options = [...providers, 'Other', UNKNOWN_PROVIDER]
+  return (
+    <div>
+      <StepPrompt label={label} htmlFor={id} />
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        required
+        className="min-h-12 w-full min-w-0 rounded-lg border border-primary-300 bg-onboarding-field p-3 text-base font-medium text-primary-900 focus:border-accent-green-600 focus:outline-accent-green-600"
+      >
+        <option value="" disabled>Choose a provider</option>
+        {previous && !options.includes(previous) && <option value={previous}>{previous}</option>}
+        {options.map((name) => <option key={name} value={name}>{name}</option>)}
+      </select>
+    </div>
+  )
 }
 
-const RetirementInstitutionsCheck = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
+const RetirementInstitutionsCheck = ({ journeyData, updateJourneyData, nextStep }) => {
   const has401k = journeyData.hasEmployer401k === true
-  const hasRothIra = journeyData.contributesToOtherRetirementAccount === true
-
-  const [plan401kInstitution, setPlan401kInstitution] = useState(journeyData.retirement401kInstitution || '')
-  const [rothIraInstitution, setRothIraInstitution] = useState(journeyData.rothIraInstitution || '')
-  const [moveRothIraToFidelity, setMoveRothIraToFidelity] = useState(journeyData.moveRothIraToFidelity ?? null)
+  const hasRoth = journeyData.contributesToOtherRetirementAccount === true
+  const previous401k = savedProvider(journeyData.retirement401kInstitution, WORKPLACE_PROVIDERS)
+  const previousRoth = savedProvider(journeyData.rothIraInstitution, ROTH_PROVIDERS)
+  const [workplace, setWorkplace] = useState(previous401k)
+  const [roth, setRoth] = useState(previousRoth)
+  const [move, setMove] = useState(journeyData.moveRothIraToFidelity ?? null)
   const { isExiting, transitionTo } = useStepTransition()
 
-  // Only worth offering when there's an actual account to move and a real
-  // reason to consolidate — a Roth IRA that's already at Fidelity, or
-  // typed in but not at Fidelity while the emergency fund isn't either,
-  // has nothing to gain from this question.
-  const canOfferMove = hasRothIra
-    && rothIraInstitution.trim() !== ''
-    && !isFidelity(rothIraInstitution)
-    && isEmergencyFundAtFidelity(journeyData)
-
-  const handleRothIraInstitutionChange = (raw) => {
-    setRothIraInstitution(raw)
-    // Switching back to a Fidelity-matching name mid-edit makes the offer
-    // moot — don't leave a stale yes/no hanging around for it.
-    if (isFidelity(raw)) setMoveRothIraToFidelity(null)
-  }
+  const canOfferMove = hasRoth && roth !== '' && roth !== UNKNOWN_PROVIDER && !isFidelity(roth)
+    && journeyData.hasEmergencyFund === true
+    && (isFidelity(journeyData.existingEmergencyFundInstitution) || journeyData.moveToFidelity === true)
 
   const handleNext = () => {
-    updateJourneyData('retirement401kInstitution', has401k ? plan401kInstitution : '')
-    updateJourneyData('rothIraInstitution', hasRothIra ? rothIraInstitution : '')
-    updateJourneyData('moveRothIraToFidelity', canOfferMove ? moveRothIraToFidelity : null)
+    updateJourneyData({
+      retirement401kInstitution: has401k ? workplace : '',
+      rothIraInstitution: hasRoth ? roth : '',
+      moveRothIraToFidelity: canOfferMove ? move : null,
+    })
     transitionTo(nextStep)
   }
 
-  const canGoNext = (!has401k || plan401kInstitution.trim() !== '')
-    && (!hasRothIra || rothIraInstitution.trim() !== '')
-    && (!canOfferMove || moveRothIraToFidelity !== null)
-
   return (
     <StepContainer
-      title="Your Retirement Accounts"
-      subtitle="A couple more questions so we have the full picture."
+      title="Where you keep your retirement savings"
+      subtitle="Look for the provider’s name on your statement or in the app you use to check your balance."
       isExiting={isExiting}
     >
-      {has401k && (
-        <div className="mb-6">
-          <label className="block text-lg sm:text-xl font-semibold text-primary-700 mb-3 text-center">
-            Where is your 401(k) plan through?
-          </label>
-          <input
-            type="text"
-            placeholder="e.g., Fidelity, Vanguard, Empower"
-            value={plan401kInstitution}
-            onChange={(e) => setPlan401kInstitution(e.target.value)}
-            className="w-full max-w-xs mx-auto block border-2 border-primary-300 rounded-xl px-4 py-3 text-lg font-bold text-primary-900 bg-white focus:outline-none focus:border-accent-green-500"
+      <div className="space-y-6">
+        {has401k && (
+          <ProviderSelect
+            id="workplace-provider" label="Who manages your 401(k)?"
+            providers={WORKPLACE_PROVIDERS} previous={previous401k} value={workplace} onChange={setWorkplace}
           />
-        </div>
-      )}
-
-      {hasRothIra && (
-        <div className="mb-6 animate-fadeIn">
-          <label className="block text-lg sm:text-xl font-semibold text-primary-700 mb-3 text-center">
-            Where is your Roth IRA through?
-          </label>
-          <input
-            type="text"
-            placeholder="e.g., Fidelity, Vanguard, Schwab"
-            value={rothIraInstitution}
-            onChange={(e) => handleRothIraInstitutionChange(e.target.value)}
-            className="w-full max-w-xs mx-auto block border-2 border-primary-300 rounded-xl px-4 py-3 text-lg font-bold text-primary-900 bg-white focus:outline-none focus:border-accent-green-500"
+        )}
+        {hasRoth && (
+          <ProviderSelect
+            id="roth-provider" label="Where is your Roth IRA?"
+            providers={ROTH_PROVIDERS} previous={previousRoth} value={roth}
+            onChange={(provider) => {
+              setRoth(provider)
+              setMove(null)
+            }}
           />
-        </div>
-      )}
+        )}
+        {canOfferMove && (
+          <div className="animate-fadeIn">
+            <StepPrompt label="Want to move your Roth IRA to Fidelity too?">
+              You can keep your Roth IRA with your current provider. Choosing Yes adds a transfer guide to your plan.
+            </StepPrompt>
+            <OptionGrid options={MOVE_OPTIONS} selectedValue={move} onChange={setMove} groupLabel="Move your Roth IRA to Fidelity?" />
+          </div>
+        )}
+      </div>
 
-      {canOfferMove && (
-        <div className="mb-6 animate-fadeIn">
-          <InfoBox
-            type="tip"
-            message="Your emergency fund is already at Fidelity — keeping your Roth IRA there too means one login and one place to see your whole picture."
-          />
-          <label className="block text-lg sm:text-xl font-semibold text-primary-700 mb-3 text-center mt-4">
-            Want to move your Roth IRA to Fidelity too?
-          </label>
-          <OptionGrid options={MOVE_OPTIONS} selectedValue={moveRothIraToFidelity} onChange={setMoveRothIraToFidelity} />
-          {moveRothIraToFidelity === true && (
-            <InfoBox
-              type="why"
-              message="Once you finish your full journey, we'll walk you through moving it to Fidelity using your real numbers."
-              className="mt-4"
-            />
-          )}
-        </div>
-      )}
-
-      <StepNavigation onBack={prevStep} onNext={handleNext} canGoNext={canGoNext} isExiting={isExiting} />
+      <StepNavigation
+        onNext={handleNext}
+        canGoNext={(!has401k || !!workplace) && (!hasRoth || !!roth) && (!canOfferMove || move !== null)}
+        isExiting={isExiting}
+      />
     </StepContainer>
   )
 }

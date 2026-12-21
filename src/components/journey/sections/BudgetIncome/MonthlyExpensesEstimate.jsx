@@ -2,67 +2,42 @@
 
 import { useState } from 'react'
 import { House, Car, Utensils, ShieldPlus, Receipt, Film } from 'lucide-react'
+import StepPrompt from '@/components/ui/StepPrompt'
 import StepContainer from '@/components/ui/StepContainer'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
 import DollarInput from '@/components/ui/DollarInput'
 import useStepTransition from '@/hooks/useStepTransition'
 
-// Drives both places the category grid appears (the "help me calculate"
-// path, and the optional itemize toggle under "I know my total") from one
-// list instead of two hand-duplicated sets of JSX.
+// Both entry modes share the same expense categories.
 const EXPENSE_CATEGORIES = [
   { key: 'rent', icon: House, label: 'Rent/Mortgage', placeholder: 'e.g. 1500' },
-  {
-    key: 'transportation',
-    icon: Car,
-    label: 'Transportation',
-    placeholder: 'e.g. 300',
-    caption: 'Gas, transit, parking — not a car loan payment',
-  },
+  { key: 'transportation', icon: Car, label: 'Transportation', placeholder: 'e.g. 300' },
   { key: 'food', icon: Utensils, label: 'Food & Groceries', placeholder: 'e.g. 400' },
-  {
-    key: 'insurance',
-    icon: ShieldPlus,
-    label: 'Insurance',
-    placeholder: 'e.g. 150',
-    caption: '*Not taken out of paycheck',
-  },
-  {
-    key: 'utilities',
-    icon: Receipt,
-    label: 'Utilities & Bills',
-    placeholder: 'e.g. 200',
-    caption: 'Electric, Phone, Internet',
-  },
-  {
-    key: 'other',
-    icon: Film,
-    label: 'Everything Else',
-    placeholder: 'e.g. 300',
-    caption: 'Shopping, entertainment, hobbies',
-  },
+  { key: 'insurance', icon: ShieldPlus, label: 'Insurance', placeholder: 'e.g. 150' },
+  { key: 'utilities', icon: Receipt, label: 'Utilities & Bills', placeholder: 'e.g. 200' },
+  { key: 'other', icon: Film, label: 'Everything Else', placeholder: 'e.g. 300' },
 ]
 
 const ExpenseBreakdownGrid = ({ expenses, onChange }) => (
-  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 auto-rows-fr gap-4 mb-6">
-    {EXPENSE_CATEGORIES.map(({ key, icon: Icon, label, placeholder, caption }) => (
+  <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] auto-rows-fr gap-4">
+    {EXPENSE_CATEGORIES.map(({ key, icon: Icon, label, placeholder }) => (
       <div
         key={key}
-        className="min-w-0 bg-white rounded-lg p-4 border-2 border-primary-300 hover:border-accent-green-500 transition-colors"
+        className="min-w-0 bg-onboarding-field rounded-lg p-4 border-2 border-primary-300 hover:border-accent-green-500 transition-colors"
       >
         <div className="flex space-x-2 mb-2">
           <Icon className="w-5 h-5 text-primary-700" />
-          <label className="block font-semibold text-primary-900">{label}</label>
+          <label htmlFor={`expense-${key}`} className="block font-semibold text-primary-900">{label}</label>
         </div>
         <DollarInput
+          id={`expense-${key}`}
           value={expenses[key]}
           onChange={(val) => onChange(key, val)}
           placeholder={placeholder}
           showCommas={false}
           compact
         />
-        {caption && <p className="text-xs text-primary-500 mt-1">{caption}</p>}
       </div>
     ))}
   </div>
@@ -70,7 +45,7 @@ const ExpenseBreakdownGrid = ({ expenses, onChange }) => (
 
 const MonthlyExpensesEstimate = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
   const [needsHelp, setNeedsHelp] = useState(journeyData.needsExpenseHelp ?? null)
-  const [monthlyExpenses, setMonthlyExpenses] = useState(journeyData.monthlyExpenses || '')
+  const [monthlyExpenses, setMonthlyExpenses] = useState(journeyData.monthlyExpenses ?? '')
   const [expenses, setExpenses] = useState({
     rent: journeyData.expenseBreakdown?.rent || '',
     transportation: journeyData.expenseBreakdown?.transportation || '',
@@ -105,52 +80,48 @@ const MonthlyExpensesEstimate = ({ journeyData, updateJourneyData, nextStep, pre
     // needsHelp === true: the breakdown IS the total. needsHelp === false:
     // the typed total is authoritative even if they also itemized — a
     // rough optional breakdown isn't held to matching it exactly.
-    updateJourneyData('monthlyExpenses', needsHelp === true ? breakdownTotal : monthlyExpenses)
+    updateJourneyData('monthlyExpenses', needsHelp === true ? breakdownTotal : Number(monthlyExpenses) || 0)
     updateJourneyData('needsExpenseHelp', needsHelp)
     transitionTo(nextStep)
   }
 
   const isComplete = needsHelp !== null && (
     needsHelp === true
-      ? (expenses.rent || expenses.food)
-      : monthlyExpenses
+      ? breakdownTotal > 0
+      : monthlyExpenses !== '' && Number(monthlyExpenses) >= 0
   )
 
-  const helpOptions = [
-    { value: false, label: 'No, I know my total' },
-    { value: true, label: 'Yes, help me calculate' }
+  const entryOptions = [
+    { value: false, label: 'Enter my total' },
+    { value: true, label: 'Add by category' }
   ]
 
   return (
-    <StepContainer
-      title="Monthly Expenses"
-      subtitle="Let's get a sense of your spending. Don't worry about being exact!"
-      isExiting={isExiting}
-    >
-      {/* Need Help Question */}
-      <div className="mb-8">
-        <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-4">
-          Need help breaking down your expenses?
-        </label>
+    <StepContainer title="Monthly spending" isExiting={isExiting}>
+      <OptionGrid
+        options={entryOptions}
+        selectedValue={needsHelp}
+        onChange={setNeedsHelp}
+        groupLabel="How to enter monthly spending"
+        className="mb-6"
+      />
 
-        <OptionGrid
-          options={helpOptions}
-          selectedValue={needsHelp}
-          onChange={setNeedsHelp}
-        />
-      </div>
+      {needsHelp !== null && (
+        <>
+          <StepPrompt label={needsHelp ? 'Monthly amounts' : 'Monthly total'} htmlFor={needsHelp ? undefined : 'monthly-total'}>
+            Estimates are fine. Include groceries, bills, transportation and other everyday spending.
+            We’ll ask about credit cards, car loans and student loans next.
+          </StepPrompt>
+          <p className="mb-3 text-sm text-primary-600">
+            Include rent or mortgage. Leave out other debt payments and payroll deductions.
+          </p>
+        </>
+      )}
 
-      {/* Direct Input - Shows when needsHelp is false */}
       {needsHelp === false && (
         <div className="mb-8 animate-fadeIn">
-          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-2">
-            What are your total monthly expenses?
-          </label>
-          <p className="text-sm text-primary-600 mb-3">
-            Don't include <strong>deductions</strong> like taxes or 401(k) contributions, or{' '}
-            <strong>debt payments</strong> like credit cards, car loans, or student loans — we'll ask about those separately.
-          </p>
           <DollarInput
+            id="monthly-total"
             value={monthlyExpenses}
             onChange={setMonthlyExpenses}
             placeholder="3500"
@@ -158,12 +129,13 @@ const MonthlyExpensesEstimate = ({ journeyData, updateJourneyData, nextStep, pre
 
           <button
             type="button"
+            aria-expanded={showOptionalBreakdown}
             onClick={() => setShowOptionalBreakdown(!showOptionalBreakdown)}
             className="mt-4 text-sm font-semibold text-accent-green-700 hover:text-accent-green-800 underline underline-offset-2"
           >
             {showOptionalBreakdown
-              ? 'Hide the category breakdown'
-              : 'Want to itemize where it goes? (optional, for a more personalized plan)'}
+              ? 'Hide categories'
+              : 'Add categories (optional)'}
           </button>
 
           {showOptionalBreakdown && (
@@ -177,21 +149,13 @@ const MonthlyExpensesEstimate = ({ journeyData, updateJourneyData, nextStep, pre
       {/* Expense Breakdown - Shows when needsHelp is true */}
       {needsHelp === true && (
         <div className="mb-8 animate-fadeIn">
-          <label className="block text-base sm:text-lg font-semibold text-primary-700 mb-2">
-            Break down your major expenses:
-          </label>
-          <p className="text-sm text-primary-600 mb-3">
-            Don't include <strong>deductions</strong> like taxes or 401(k) contributions, or{' '}
-            <strong>debt payments</strong> like credit cards, car loans, or student loans — we'll ask about those on the next page.
-          </p>
-
           <ExpenseBreakdownGrid expenses={expenses} onChange={handleExpenseChange} />
 
           {/* Total */}
           {breakdownTotal > 0 && (
-            <div className="bg-gradient-to-r from-accent-green-50 to-accent-green-100 rounded-xl p-4 sm:p-6 border-2 border-accent-green-600 animate-fadeIn">
+            <div className="bg-accent-green-50 rounded-xl p-4 sm:p-6 border-2 border-accent-green-600 animate-fadeIn">
               <div className="text-center">
-                <p className="text-primary-700 mb-2">Your Estimated Monthly Total</p>
+                <p className="text-primary-700 mb-2">Estimated monthly total</p>
                 <p className="text-3xl sm:text-4xl font-bold text-accent-green-700">
                   ${breakdownTotal.toLocaleString()}
                 </p>

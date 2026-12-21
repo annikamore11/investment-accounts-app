@@ -10,6 +10,7 @@ import { useId } from 'react'
  * full-width bars reads as a list of unrelated things rather than as one
  * either/or. Steps with longer option copy pass `columns={1}`; short
  * brackets pass 3 or 4.
+ * Options share any extra space in the final row so each row fills the card.
  *
  * The selected state is carried by a filled radio dot and a border, never
  * by colour alone, and the whole row is the label — so the hit target is
@@ -23,12 +24,11 @@ export default function OptionGrid({
   className = '',
   groupLabel,
 }) {
-  const gridClass = {
-    1: 'grid-cols-1',
-    2: 'grid-cols-1 sm:grid-cols-2',
-    3: 'grid-cols-1 sm:grid-cols-3',
-    4: 'grid-cols-2 sm:grid-cols-4',
-  }[columns] || 'grid-cols-1'
+  const columnClass = {
+    2: 'sm:[--option-columns:2]',
+    3: 'sm:[--option-columns:3]',
+    4: '[--option-columns:2] sm:[--option-columns:4]',
+  }[columns] || ''
 
   // Every grid gets its own radio name. Deriving it from the label looked
   // fine until two grids on one step both had no label (the Income step
@@ -38,16 +38,16 @@ export default function OptionGrid({
   // `checked` until neither would stay selected.
   const name = useId()
 
-  // max-w-3xl rather than filling the card: a row that runs the full
-  // width of a desktop page puts the radio and a three-word label at
-  // opposite ends of the screen, and makes a description line too long to
-  // read comfortably.
   return (
-    <div role="radiogroup" aria-label={groupLabel} className={`grid max-w-3xl gap-3 ${gridClass} ${className}`}>
+    <div
+      role="radiogroup"
+      aria-label={groupLabel}
+      className={`flex w-full flex-wrap gap-(--option-gap) [--option-gap:--spacing(3)] ${columnClass} ${className}`}
+    >
       {options.map((option) => (
         <label
           key={String(option.value)}
-          className="flex cursor-pointer items-start gap-3.5 rounded-xl border-2 border-primary-200 bg-white p-4 transition-colors hover:border-primary-300 has-[:checked]:border-accent-green-600 has-[:checked]:bg-accent-green-50"
+          className="flex min-h-14 min-w-0 grow basis-[calc((100%+var(--option-gap))/var(--option-columns,1)-var(--option-gap))] cursor-pointer items-center justify-center gap-3 rounded-lg border border-primary-300 bg-onboarding-field p-3 text-center transition-colors hover:border-accent-green-400 has-[:checked]:border-accent-green-600 has-[:checked]:bg-accent-green-50 sm:p-4"
         >
           <input
             type="radio"
@@ -58,13 +58,13 @@ export default function OptionGrid({
           />
           <span
             aria-hidden="true"
-            className="mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 border-primary-400 bg-white transition-all peer-checked:border-[7px] peer-checked:border-accent-green-600 peer-focus-visible:ring-2 peer-focus-visible:ring-accent-green-600 peer-focus-visible:ring-offset-2"
+            className="h-5 w-5 shrink-0 rounded-full border-2 border-primary-500 bg-onboarding-field transition-colors peer-checked:border-[6px] peer-checked:border-accent-green-600 peer-focus-visible:ring-2 peer-focus-visible:ring-accent-green-600 peer-focus-visible:ring-offset-2"
           />
           <span className="min-w-0">
-            {option.icon && <span className="mb-2 block text-primary-700">{option.icon}</span>}
-            <span className="block text-[15px] font-bold leading-snug text-primary-900">{option.label}</span>
+            {option.icon && <span className="mb-2 grid place-items-center text-primary-700">{option.icon}</span>}
+            <span className="block text-base font-semibold leading-snug text-primary-900">{option.label}</span>
             {option.description && (
-              <span className="mt-1 block text-sm leading-relaxed text-primary-600">{option.description}</span>
+              <span className="mt-1 block text-sm leading-snug text-primary-600">{option.description}</span>
             )}
           </span>
         </label>

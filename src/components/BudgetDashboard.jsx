@@ -1,17 +1,16 @@
 'use client'
 
-import { Check, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import {
-  getAnnualBonusMonthlyEquivalent,
   getDebtMinPayments,
   getGrossMonthlyIncome,
-  getLeftover,
-  getMonthlyIncome,
+  getMoneyFlow,
   getPaychecksPerMonth,
-  getTotalExpenses,
-  hasTaxesWithheld,
 } from '@/utils/budgetMath'
-import { EditableMoney } from './InlineFields'
+import { Panel } from './TopicPanels'
+import { PlanCardHeading } from './PlanUpdateActions'
+import { MoneyFlow, PeriodToggle } from './MoneyFlow'
+import { getPayAfterTaxSetAside } from '@/utils/paycheckPlan'
 
 const PAY_FREQUENCY_LABELS = {
   weekly: 'Every week',
@@ -63,13 +62,13 @@ const Bar = ({ percent, color, rounded = true }) => (
 // lengths can be compared directly — the whole point of the pair.
 const MeterRow = ({ label, amount, children, emphasis }) => (
   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:flex-nowrap">
-    <div className="w-24 shrink-0 text-sm font-semibold text-primary-700">{label}</div>
+    <div className="w-24 shrink-0 text-sm font-semibold text-canvas-text">{label}</div>
     <div className="order-last h-4 w-full min-w-0 flex-1 overflow-hidden rounded-[4px] bg-chart-track sm:order-none sm:w-auto">
       <div className="flex h-full gap-[2px]">{children}</div>
     </div>
     <div
       className={`shrink-0 text-right text-sm tabular-nums ${
-        emphasis ? 'font-bold text-primary-900' : 'font-semibold text-primary-800'
+        emphasis ? 'font-bold text-canvas-heading' : 'font-semibold text-canvas-text'
       }`}
     >
       {amount}
@@ -78,12 +77,12 @@ const MeterRow = ({ label, amount, children, emphasis }) => (
 )
 
 const FactRow = ({ label, value, caption }) => (
-  <div className="flex items-baseline justify-between gap-4 border-b border-primary-100 py-3 last:border-0">
-    <div>
-      <div className="text-sm font-semibold text-primary-800">{label}</div>
-      {caption && <div className="text-xs text-primary-500">{caption}</div>}
-    </div>
-    <div className="shrink-0 text-right text-base font-bold tabular-nums text-primary-900">{value}</div>
+  <div className="flex items-baseline justify-between gap-4 border-b border-chrome-border py-2.5 last:border-0">
+    <dt className="text-sm text-canvas-text">
+      {label}
+      {caption && <span className="mt-0.5 block text-xs text-canvas-muted">{caption}</span>}
+    </dt>
+    <dd className="shrink-0 text-right text-sm font-medium tabular-nums text-canvas-heading">{value}</dd>
   </div>
 )
 
@@ -93,15 +92,25 @@ const buildSpending = (journeyData) => {
     .filter(([, amount]) => Number(amount) > 0)
     .map(([key, amount]) => ({
       key,
-      // A stored answer, so this row can be edited where it sits. The
-      // debt row below deliberately has no editKey — it's the sum of the
-      // debts, which are edited as debts, not as an expense line.
-      editKey: key,
       label: CATEGORIES[key]?.label || key,
       color: CATEGORIES[key]?.color || 'var(--color-chart-rest)',
       group: CATEGORIES[key]?.group || 'rest',
       amount: Number(amount),
     }))
+  // Someone who gave a single monthly figure rather than itemising has no
+  // breakdown at all. Without this their spending is the debt minimums
+  // alone — so a person spending $3,200 a month plus a $250 car payment
+  // was shown "$250 a month", with debt filling the whole bar.
+  const statedExpenses = Number(journeyData.monthlyExpenses) || 0
+  if (items.length === 0 && statedExpenses > 0) {
+    items.push({
+      key: 'stated',
+      label: 'Living expenses',
+      color: 'var(--color-chart-rest)',
+      group: 'rest',
+      amount: statedExpenses,
+    })
+  }
   if (debtMinPayments > 0) {
     items.push({ key: 'debt', ...CATEGORIES.debt, amount: debtMinPayments })
   }
@@ -116,7 +125,7 @@ const buildSpending = (journeyData) => {
     blocks,
     total: items.reduce((sum, item) => sum + item.amount, 0),
     breakdownSum: items
-      .filter((item) => item.editKey)
+      .filter((item) => item.key !== 'debt' && item.key !== 'stated')
       .reduce((sum, item) => sum + item.amount, 0),
     debtMinPayments,
   }
@@ -138,217 +147,103 @@ const SegmentedBar = ({ blocks, total }) => (
   </div>
 )
 
-export const CashflowPanel = ({ journeyData, incomeField, onUpdate }) => {
-  const income = getMonthlyIncome(journeyData)
-  const outgoings = getTotalExpenses(journeyData)
-  const leftover = getLeftover(journeyData)
-  const debtMinPayments = getDebtMinPayments(journeyData)
-  const inTheRed = leftover < 0
-  const savingsRate = income > 0 ? Math.round((leftover / income) * 100) : 0
-
-  // One scale for both rows, so a longer "money out" bar genuinely means
-  // more money going out than coming in rather than a rescaled track.
+export const CashflowPanel = ({ journeyData, paycheckPlan }) => {
+  const cashflow = getMoneyFlow(journeyData)
+  const { expenses, debtMinPayments } = cashflow
+  const iraMonthly = paycheckPlan ? paycheckPlan.allocations.roth / 100 : cashflow.iraMonthly
+  const income = getPayAfterTaxSetAside(cashflow, paycheckPlan?.allocations)
+  const outgoings = expenses + debtMinPayments + iraMonthly
+  const outgoingLabel = iraMonthly > 0 ? 'Committed' : 'Bills and debt'
   const scale = Math.max(income, outgoings, 1)
-  const coveredByIncome = Math.min(outgoings, income)
   const overspend = Math.max(0, outgoings - income)
-  // When they built their total out of categories, the total is the sum of
-  // them — so it's edited on the category rows below, not here, and
-  // offering an edit on the total would just be a lie about what it is.
-  const expensesAreItemised = journeyData.needsExpenseHelp === true
 
   return (
-    <>
-      <div className="card mb-4">
-        {/* Status is stated in words with an icon, never by colour alone —
-            and the bars below deliberately don't encode it, so the
-            saving/overspending distinction never rests on hue. */}
-        <div
-          className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold ${
-            inTheRed ? 'bg-rust-50 text-rust-800' : 'bg-accent-green-50 text-accent-green-800'
-          }`}
-        >
-          {inTheRed ? (
-            <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden="true" />
-          )}
-          {inTheRed ? 'Spending more than you earn' : 'You have money to save'}
-        </div>
-
-        {/* The one hero figure on this page. */}
-        <div className="mt-4 text-5xl font-bold leading-none text-primary-900 md:text-6xl">
-          {money(Math.abs(leftover))}
-        </div>
-        <p className="mt-2 text-sm text-primary-700 md:text-base">
-          {inTheRed
-            ? 'short every month, after expenses and minimum debt payments'
-            : `left over every month, after expenses and minimum debt payments${
-                income > 0 ? ` — ${savingsRate}% of your take-home pay` : ''
-              }`}
-        </p>
-        {!inTheRed && leftover > 0 && (
-          <p className="mt-1 text-sm text-primary-500">
-            Keep that up and it&apos;s {money(leftover * 12)} over a year.
-          </p>
-        )}
-
-        <div className="mt-6 space-y-3 border-t border-primary-100 pt-5">
-          <MeterRow
-            label="Money in"
-            amount={
-              <EditableMoney
-                value={income}
-                label="monthly take-home income"
-                onSave={(value) => onUpdate(incomeField, value)}
-                valueClassName="tabular-nums"
-              />
-            }
-          >
-            <Bar percent={(income / scale) * 100} color="var(--color-chart-in)" />
-          </MeterRow>
-          <MeterRow label="Money out" amount={money(outgoings)} emphasis={inTheRed}>
-            <Bar
-              percent={(coveredByIncome / scale) * 100}
-              color="var(--color-chart-out)"
-              rounded={overspend <= 0}
-            />
-            {overspend > 0 && <Bar percent={(overspend / scale) * 100} color="var(--color-chart-over)" />}
-          </MeterRow>
-        </div>
-
-        <p className="mt-4 text-sm text-primary-600">
-          Money out is{' '}
-          {expensesAreItemised ? (
-            <span className="font-semibold text-primary-800 tabular-nums">
-              {money(journeyData.monthlyExpenses || 0)}
-            </span>
-          ) : (
-            <EditableMoney
-              value={journeyData.monthlyExpenses || 0}
-              label="total monthly expenses"
-              onSave={(value) => onUpdate('monthlyExpenses', value)}
-              valueClassName="font-semibold text-primary-800 tabular-nums"
-            />
-          )}{' '}
-          of expenses
-          {debtMinPayments > 0 && (
-            <>
-              {' '}plus{' '}
-              <span className="font-semibold text-primary-800 tabular-nums">{money(debtMinPayments)}</span> of
-              minimum debt payments
-            </>
-          )}
-          {expensesAreItemised ? ' — edit it by category below.' : '.'}
-        </p>
-
-        {inTheRed && (
-          <p className="mt-4 text-sm text-primary-700">
-            The darker end of that second bar is the {money(overspend)} a month you don&apos;t have &mdash;
-            it has to come from savings or credit. Closing that gap comes before everything else on your path.
-          </p>
-        )}
+    <Panel title="Income compared with bills">
+      <div className="mt-4 space-y-3">
+        <MeterRow label="Take-home" amount={money(income)}>
+          <Bar percent={(income / scale) * 100} color="var(--color-chart-in)" />
+        </MeterRow>
+        <MeterRow label={outgoingLabel} amount={money(outgoings)} emphasis={overspend > 0}>
+          <Bar
+            percent={(Math.min(income, outgoings) / scale) * 100}
+            color="var(--color-chart-out)"
+            rounded={overspend === 0}
+          />
+          {overspend > 0 && <Bar percent={(overspend / scale) * 100} color="var(--color-chart-over)" />}
+        </MeterRow>
       </div>
-    </>
+      {iraMonthly > 0 && (
+        <p className="mt-3 text-sm text-canvas-muted">Committed money includes bills, debt minimums, and your recorded Roth IRA contributions.</p>
+      )}
+      {overspend > 0 && (
+        <p className="mt-3 text-sm text-canvas-text">
+          Your monthly commitments exceed your take-home pay by {money(overspend)}.
+        </p>
+      )}
+    </Panel>
   )
 }
 
-export const SpendingPanel = ({ journeyData, onUpdate }) => {
+export const SpendingPanel = ({ journeyData }) => {
   const { items, blocks, total, breakdownSum, debtMinPayments } = buildSpending(journeyData)
-  const debts = journeyData.debts || []
-  const totalDebtBalance = debts.reduce((sum, debt) => sum + (debt.balance || 0), 0)
   const statedExpenses = Number(journeyData.monthlyExpenses) || 0
   const expensesAreItemised = journeyData.needsExpenseHelp === true
   // Off by more than a dollar is a real difference, not rounding.
   const itemisationGap = !expensesAreItemised && breakdownSum > 0 && Math.abs(breakdownSum - statedExpenses) > 1
 
-  // One write, so the stored categories and the total they add up to can't
-  // disagree: when the total was built from these categories it has to
-  // move with them. When they typed their own total instead, it stays
-  // authoritative and the categories are only the itemisation of it.
-  const saveCategory = (key) => (value) => {
-    const breakdown = { ...(journeyData.expenseBreakdown || {}) }
-    if (value > 0) breakdown[key] = value
-    else delete breakdown[key]
-
-    const fields = { expenseBreakdown: breakdown }
-    if (expensesAreItemised) {
-      fields.monthlyExpenses = Object.values(breakdown).reduce((sum, amount) => sum + (Number(amount) || 0), 0)
-    }
-    onUpdate(fields)
-  }
-
-  if (items.length === 0) {
-    return (
-      <div className="card">
-        <h2 className="font-bold text-primary-900">Where your money goes</h2>
-        <p className="mt-1 text-sm text-primary-700">
-          Your {money(statedExpenses)} of expenses isn&apos;t split into categories yet &mdash; itemise it in Set
-          Up and this fills in with where it goes.
-        </p>
-      </div>
-    )
-  }
-
   return (
-    <>
-      <div className="card mb-4">
-        <h2 className="font-bold text-primary-900">Where your money goes</h2>
-        <p className="mt-0.5 text-sm text-primary-600">
-          {money(total)} a month, largest first &mdash; click any figure to change it.
-        </p>
+    <Panel
+      title="Where your money goes"
+      step="Monthly spending"
+      description={items.length > 0 ? `${money(total)} a month, including debt minimums.` : `${money(statedExpenses)} a month in expenses.`}
+    >
 
+      {items.length > 0 && (
         <div className="mt-5">
           <SegmentedBar blocks={blocks} total={total} />
         </div>
+      )}
 
-        <ul className="mt-5">
-          {items.map((item) => (
-            <li
-              key={item.key}
-              className="flex items-center gap-3 border-b border-primary-100 py-3 last:border-0"
-            >
-              <span
-                aria-hidden="true"
-                className="h-3 w-3 shrink-0 rounded-full"
-                style={{ background: item.color }}
-              />
-              <span className="min-w-0 flex-1 text-sm font-semibold text-primary-800">{item.label}</span>
-              <span className="flex shrink-0 items-center gap-2 text-sm tabular-nums">
-                {item.editKey ? (
-                  <EditableMoney
-                    value={item.amount}
-                    label={`${item.label} spending`}
-                    onSave={saveCategory(item.editKey)}
-                    valueClassName="font-bold text-primary-900"
-                  />
-                ) : (
-                  <span className="font-bold text-primary-900">{money(item.amount)}</span>
-                )}
-                <span className="w-9 text-right text-primary-500">{share(item.amount, total)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
+      <ul className="mt-5">
+        {items.map((item) => (
+          <li
+            key={item.key}
+            className="flex items-center gap-3 border-b border-chrome-border py-3 last:border-0"
+          >
+            <span
+              aria-hidden="true"
+              className="h-3 w-3 shrink-0 rounded-full"
+              style={{ background: item.color }}
+            />
+            <span className="min-w-0 flex-1 text-sm font-semibold text-canvas-text">{item.label}</span>
+            <span className="flex shrink-0 items-center gap-2 text-sm tabular-nums">
+              <span className="font-bold text-canvas-heading">{money(item.amount)}</span>
+              <span className="w-9 text-right text-canvas-muted">{share(item.amount, total)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
 
-        {itemisationGap && (
-          <p className="mt-4 border-t border-primary-100 pt-4 text-sm text-primary-600">
-            These categories add up to {money(breakdownSum - debtMinPayments)}, but the total you gave is{' '}
-            {money(statedExpenses)} &mdash; your total is what the budget above uses.{' '}
-            <EditableMoney
-              value={statedExpenses}
-              label="total monthly expenses"
-              onSave={(value) => onUpdate('monthlyExpenses', value)}
-              valueClassName="font-semibold text-primary-800 tabular-nums"
-            />{' '}
-            is that total, if you&apos;d rather change it.
-          </p>
-        )}
-      </div>
+      {itemisationGap && (
+        <p className="mt-4 border-t border-chrome-border pt-4 text-sm text-canvas-muted">
+          These categories add up to {money(breakdownSum - debtMinPayments)}, but the total you gave is{' '}
+          {money(statedExpenses)} &mdash; your total is what the budget above uses.
+        </p>
+      )}
+    </Panel>
+  )
+}
 
-      {debts.length > 0 && (
-        <div className="card">
-          <h2 className="font-bold text-primary-900">What you owe</h2>
-          <p className="mt-0.5 text-sm text-primary-600">
+export const DebtPanel = ({ journeyData }) => {
+  const debts = journeyData.debts || []
+  const totalDebtBalance = debts.reduce((sum, debt) => sum + (debt.balance || 0), 0)
+  const debtMinPayments = getDebtMinPayments(journeyData)
+
+  return (
+    <Panel title="What you owe" step="Debt">
+      {debts.length > 0 ? (
+        <>
+          <p className="mt-0.5 text-sm text-canvas-muted">
             {money(totalDebtBalance)} across {debts.length} {debts.length === 1 ? 'debt' : 'debts'} &mdash;{' '}
             {money(debtMinPayments)} a month in minimums, counted in your money out.
           </p>
@@ -356,7 +251,7 @@ export const SpendingPanel = ({ journeyData, onUpdate }) => {
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-primary-200 text-left text-xs uppercase tracking-wide text-primary-500">
+                <tr className="border-b border-chrome-border text-left text-xs uppercase tracking-wide text-canvas-muted">
                   <th scope="col" className="pb-2 font-semibold">Debt</th>
                   <th scope="col" className="pb-2 text-right font-semibold">Rate</th>
                   <th scope="col" className="pb-2 text-right font-semibold">Balance</th>
@@ -365,125 +260,115 @@ export const SpendingPanel = ({ journeyData, onUpdate }) => {
               </thead>
               <tbody>
                 {debts.map((debt, index) => (
-                  <tr key={`${debt.name}-${index}`} className="border-b border-primary-100 last:border-0">
-                    <td className="py-2.5 font-semibold text-primary-800">{debt.name || 'Debt'}</td>
-                    <td className="py-2.5 text-right tabular-nums text-primary-700">
+                  <tr key={`${debt.name}-${index}`} className="border-b border-chrome-border last:border-0">
+                    <td className="py-2.5 font-semibold text-canvas-text">{debt.name || 'Debt'}</td>
+                    <td className="py-2.5 text-right tabular-nums text-canvas-text">
                       {debt.apr ? `${debt.apr}%` : '—'}
                     </td>
-                    <td className="py-2.5 text-right tabular-nums text-primary-900">{money(debt.balance || 0)}</td>
-                    <td className="py-2.5 text-right tabular-nums text-primary-700">{money(debt.minPayment || 0)}</td>
+                    <td className="py-2.5 text-right tabular-nums text-canvas-heading">{money(debt.balance || 0)}</td>
+                    <td className="py-2.5 text-right tabular-nums text-canvas-text">{money(debt.minPayment || 0)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        </>
+      ) : (
+        <p className="mt-1 text-sm text-canvas-muted">{journeyData.hasDebt === false ? 'No outstanding debt.' : 'No debts recorded yet.'}</p>
       )}
-    </>
+    </Panel>
   )
 }
 
-export const IncomePanel = ({ journeyData, incomeField, onUpdate }) => {
-  const takeHome = getMonthlyIncome(journeyData)
-  const withheld = hasTaxesWithheld(journeyData)
+export const IncomePanel = ({ journeyData, paycheckPlan, onOpenPaycheckPlan }) => {
+  const cashflow = getMoneyFlow(journeyData)
+  const {
+    deductions,
+    netBeforeRetirement,
+    estimatedSide,
+    provisional,
+    paychecksPerMonth,
+  } = cashflow
+  const withheld = cashflow.taxesWithheld
+  const takeHome = getPayAfterTaxSetAside(cashflow, paycheckPlan?.allocations)
+  const includesEstimate = provisional && (withheld || !paycheckPlan || paycheckPlan.allocations.tax === Math.round(cashflow.tax * 100))
   const perMonth = getPaychecksPerMonth(journeyData)
-  const bonusMonthly = getAnnualBonusMonthlyEquivalent(journeyData)
   const grossWithBonus = getGrossMonthlyIncome(journeyData)
-  // Which field actually holds gross: the withheld path asks for it
-  // outright, while the self-employed path's monthlyIncome IS gross (their
-  // take-home is netIncomeSelfEmployed). So the two never collide.
-  const grossField = withheld ? 'grossMonthlyIncome' : 'monthlyIncome'
-  const baseGross = Number(journeyData[grossField]) || (withheld ? takeHome : 0)
-  const taxPercentage = Number(journeyData.estimatedTaxPercentage) || 0
-
-  // Self-employed take-home is gross minus the tax they set aside, so
-  // changing either one has to carry the other two with it — otherwise
-  // this page would show a gross and a take-home that can't both be true.
-  const saveGross = (value) => {
-    if (withheld) return onUpdate(grossField, value)
-    const setAside = taxPercentage > 0 ? Math.round((value * taxPercentage) / 100) : Number(journeyData.estimatedTaxDollarAmount) || 0
-    onUpdate({
-      monthlyIncome: value,
-      estimatedTaxDollarAmount: setAside,
-      netIncomeSelfEmployed: Math.max(0, value - setAside),
-    })
-  }
-
-  const saveTaxSetAside = (value) =>
-    onUpdate({
-      estimatedTaxDollarAmount: value,
-      estimatedTaxPercentage: baseGross > 0 ? Math.round((value / baseGross) * 100) : '',
-      netIncomeSelfEmployed: Math.max(0, baseGross - value),
-    })
-
-  const editable = (value, label, onSave) => (
-    <EditableMoney value={value} label={label} onSave={onSave} valueClassName="tabular-nums" />
-  )
+  const [perPaycheck, setPerPaycheck] = useState(false)
 
   return (
-    <div className="card">
-      <h2 className="font-bold text-primary-900">Your income</h2>
-      <p className="mt-0.5 text-sm text-primary-600">
-        {withheld
-          ? 'Your employer takes taxes out before you’re paid.'
-          : 'You set your own taxes aside, so take-home is what’s left after that.'}{' '}
-        Click any figure to change it.
-      </p>
+    <div className="plan-surface">
+      <PlanCardHeading title={paycheckPlan ? 'Your confirmed paycheck plan' : "From your pay to what's left"} step="Income" />
+      {journeyData.paycheckPlan && !paycheckPlan && (
+        <p className="mt-2 text-sm text-canvas-muted">Your budget or goals changed. Review your Paycheck Plan to see an updated split.</p>
+      )}
+      {(paychecksPerMonth > 1 || includesEstimate) && (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-canvas-muted">{includesEstimate && 'Includes estimated figures'}</p>
+          {paychecksPerMonth > 1 && <PeriodToggle perPaycheck={perPaycheck} onChange={setPerPaycheck} showAverage={Boolean(paycheckPlan)} />}
+        </div>
+      )}
 
-      <div className="mt-4">
-        <FactRow
-          label="Take-home each month"
-          value={
-            withheld
-              ? editable(takeHome, 'monthly take-home income', (value) => onUpdate(incomeField, value))
-              : money(takeHome)
-          }
-          caption={
-            withheld
-              ? 'What the budget is built on'
-              : 'What the budget is built on — your gross less the tax you set aside'
-          }
-        />
-        <FactRow
-          label="Gross pay each month"
-          value={editable(baseGross, 'gross monthly pay', saveGross)}
-          caption={
-            bonusMonthly > 0
-              ? `Before tax — with your bonus averaged in, ${money(grossWithBonus)} a month`
-              : 'Before tax — what retirement percentages are set against'
-          }
-        />
-        {journeyData.payFrequency && (
-          <FactRow
-            label="Paid"
-            value={PAY_FREQUENCY_LABELS[journeyData.payFrequency] || journeyData.payFrequency}
-            caption={perMonth > 1 ? `About ${perMonth} paychecks a month` : undefined}
-          />
-        )}
-        {!withheld && (
-          <FactRow
-            label="Set aside for taxes"
-            value={editable(
-              Number(journeyData.estimatedTaxDollarAmount) || 0,
-              'monthly amount set aside for taxes',
-              saveTaxSetAside,
-            )}
-            caption={taxPercentage ? `${taxPercentage}% of gross` : 'Each month, out of gross'}
-          />
-        )}
-        {journeyData.hasBonusIncome === true && (
-          <FactRow
-            label="Annual bonus"
-            value={editable(
-              Number(journeyData.annualBonusAmount) || 0,
-              'annual bonus',
-              (value) => onUpdate('annualBonusAmount', value),
-            )}
-            caption="A windfall, so it's kept out of the monthly budget — it only counts toward gross"
-          />
-        )}
-        <FactRow label="Take-home over a year" value={money(takeHome * 12)} />
+      {/* Gross down to what's actually free, in the order it leaves. Four
+          figures on a flat list left the relationship between them for the
+          reader to work out; stacked as subtractions, the arithmetic is
+          the explanation. The 401(k) sits above take-home and the Roth IRA
+          below it, because that is literally where each one happens. */}
+      <div className="mt-3">
+        <MoneyFlow journeyData={journeyData} perPaycheck={perPaycheck} paycheckPlan={paycheckPlan} />
       </div>
+
+      {perPaycheck && (
+        <p className="mt-3 text-xs text-canvas-muted">
+          Average per paycheck, based on {paychecksPerMonth} paychecks a month. Individual paychecks and bills may vary.
+        </p>
+      )}
+
+      <button type="button" onClick={onOpenPaycheckPlan} className="plan-action mt-4 w-full sm:w-auto">
+        {paycheckPlan ? 'Edit my Paycheck Plan' : 'Open Paycheck Plan'}
+      </button>
+
+      {/* The honest limits of the estimate, stated where the estimate is,
+          not in a footnote nobody reads. */}
+      {includesEstimate && (
+        <p className="mt-4 border-t border-chrome-border pt-3 text-xs leading-relaxed text-canvas-muted">
+          {netBeforeRetirement !== null
+            ? 'You entered pay after taxes and before retirement contributions. Your budget uses the estimated take-home after any workplace contributions you’ve entered.'
+            : estimatedSide === 'net'
+            ? (withheld
+                ? `Your take-home is our arithmetic, not a figure off a payslip. It accounts for tax${
+                    deductions > 0 ? ' and your 401(k)' : ''
+                  }, but not health insurance, an HSA, or anything else your employer takes out \u2014 so the real number is probably a little lower.`
+                : 'Your tax set-aside is estimated from your income and tax inputs.')
+            : `Your pay before tax is worked back from your take-home by adding tax${
+                deductions > 0 ? ' and your 401(k) contribution' : ''
+              } on. Anything else that comes out of your pay would make it higher still.`}{' '}
+          {withheld ? 'Use Update pay and bonus to enter the figure from your payslip.' : 'Review your inputs under Update pay and bonus.'}
+        </p>
+      )}
+
+      <details className="mt-4 border-t border-chrome-border">
+        <summary className="cursor-pointer rounded-md px-2 py-3 text-sm text-canvas-muted hover:bg-chrome-hover hover:text-canvas-heading">
+          Pay schedule and annual totals
+        </summary>
+        <dl className="px-2">
+          {journeyData.payFrequency && (
+            <FactRow
+              label="Paid"
+              value={PAY_FREQUENCY_LABELS[journeyData.payFrequency] || journeyData.payFrequency}
+              caption={perMonth > 1 ? `About ${perMonth} paychecks a month` : undefined}
+            />
+          )}
+          {journeyData.hasBonusIncome === true && (
+            <FactRow
+              label="Annual bonus"
+              value={money(Number(journeyData.annualBonusAmount) || 0)}
+              caption={`A windfall, so it's kept out of the monthly budget — it only lifts your pay before tax, to ${money(grossWithBonus)} a month`}
+            />
+          )}
+          <FactRow label={withheld ? 'Take-home over a year' : 'Annual pay after tax set-aside'} value={money(takeHome * 12)} />
+        </dl>
+      </details>
     </div>
   )
 }

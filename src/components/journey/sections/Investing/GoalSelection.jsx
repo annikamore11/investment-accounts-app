@@ -1,14 +1,30 @@
 import React, { useState } from 'react'
+import { getGoalTimeline } from '@/utils/accountSetup'
+import { GOAL_APPROACHES, getGoalAccountChoice } from '@/utils/goalAccount'
+import SavingsAmount from '@/components/ui/SavingsAmount'
+import { formatCents, parseBalanceCents } from '@/utils/paycheckPlan'
+import OptionGrid from '@/components/ui/OptionGrid'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
+import StepPrompt from '@/components/ui/StepPrompt'
 import useStepTransition from '@/hooks/useStepTransition'
-import { Calendar, DollarSign, Target, AlertCircle, Info } from 'lucide-react'
 
-const GoalSelection = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
+const fieldStyle = 'w-full rounded-lg border bg-onboarding-field px-4 py-3 text-base text-primary-900 placeholder:text-primary-600 focus-visible:outline-2 focus-visible:outline-accent-green-600'
+const labelStyle = 'mb-2 block text-base font-medium text-primary-900'
+
+const GoalSelection = ({ journeyData, updateJourneyData, nextStep, reviewing }) => {
   const { isExiting, direction, transitionTo } = useStepTransition()
-  // Start with existing goal or a blank one
-  const existingGoal = journeyData.investingGoals?.[0] || { name: '', amount: '', timeframe: '' }
-  const [goal, setGoal] = useState(existingGoal)
+  const [goal, setGoal] = useState(() => {
+    const current = journeyData.investingGoals?.[0]
+    return {
+      name: current?.name ?? '', amount: String(current?.amount ?? ''), timeframe: String(current?.timeframe ?? ''),
+      approach: current?.approach ?? (current ? journeyData.goalAccountSetup?.type : null) ?? null,
+    }
+  })
+  const existingCents = journeyData.investingGoals?.[0]?.savedCents
+  const [balance, setBalance] = useState(existingCents == null ? '' : String(existingCents / 100))
+  const savedCents = parseBalanceCents(balance)
+  const validBalance = balance === '' || savedCents != null
   const [errors, setErrors] = useState({})
 
   const updateGoal = (field, value) => {
@@ -24,16 +40,10 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep, prevStep }) =
   }
 
   const validateTimeframe = (timeframe) => {
-    if (!timeframe.trim()) return false
-    
     const normalized = timeframe.toLowerCase().trim()
-    
-    // Check for special values
     if (normalized === '<1' || normalized === 'none') return true
-    
-    // Check if it's a valid integer
-    const num = parseInt(timeframe, 10)
-    return !isNaN(num) && num > 0 && num.toString() === timeframe.trim()
+    const years = Number(normalized)
+    return /^\d*\.?\d+$/.test(normalized) && Number.isFinite(years) && years > 0
   }
 
   const validateGoal = () => {
@@ -41,8 +51,8 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep, prevStep }) =
     let hasErrors = false
 
     if (goal.name.trim()) {
-      if (!goal.amount.trim()) {
-        newErrors.amount = 'Amount is required'
+      if (!(Number(goal.amount) > 0)) {
+        newErrors.amount = 'Enter an amount greater than zero'
         hasErrors = true
       }
 
@@ -60,136 +70,137 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep, prevStep }) =
   }
 
   const handleNext = () => {
-    if (validateGoal()) {
-      // Store as array with single goal for consistency
-      updateJourneyData('investingGoals', [goal])
+    if (validateGoal() && validBalance) {
+      // Preserve numeric values from older plans when simply reviewing them.
+      const [saved, ...others] = journeyData.investingGoals || []
+      const updated = {
+        ...saved, ...goal, savedCents, name: goal.name.trim(),
+        amount: String(saved?.amount) === goal.amount ? saved.amount : goal.amount,
+        timeframe: String(saved?.timeframe) === goal.timeframe ? saved.timeframe : goal.timeframe.trim().toLowerCase(),
+      }
+      const fields = { investingGoals: [updated, ...others] }
+      const setup = journeyData.goalAccountSetup
+      // Switching back to cash removes a planned move, never a confirmed account.
+      if (updated.approach === 'cash' && setup?.moveToFidelity != null && setup.status !== 'ready') {
+        fields.goalAccountSetup = getGoalAccountChoice(fields, { hasAccount: true, location: setup.location })
+      }
+      updateJourneyData(fields)
       transitionTo(nextStep, 'forward')
     }
   }
 
-  const handleBack = () => {
-    transitionTo(prevStep, 'backward')
-  }
-
-  const canContinue = goal.name.trim()
+  const { monthlyTarget, nearTerm, remainingCents } = getGoalTimeline({ ...goal, savedCents })
+  const previousTarget = getGoalTimeline(journeyData.investingGoals?.[0]).monthlyTarget
+  const showApproach = validateTimeframe(goal.timeframe)
+  const canContinue = validBalance && goal.name.trim() && (!showApproach || goal.approach)
 
   return (
     <StepContainer
-      title="Choose Your Primary Investment Goal"
-      subtitle="What would you like to save and invest for?"
+      title={reviewing ? 'What are you saving for?' : 'Why invest?'}
+      subtitle={reviewing
+        ? 'Your amount and timeline help us work out a monthly savings target.'
+        : 'Investing means buying stocks, bonds or funds that can grow in value or pay you income. That growth can help you reach a goal like a down payment. You can also lose money, so timing matters.'}
       isExiting={isExiting}
       direction={direction}
     >
-      <div className="space-y-6">
-        <p className="text-primary-700 leading-relaxed">
-          Let's start with your main investment goal. Include how much you want to save and when you'd like to reach it.
-        </p>
-
-        {/* Goal form */}
-        <div className="bg-white border-2 border-primary-200 rounded-xl p-5 hover:border-accent-green-500 transition-colors">
-          <div className="flex items-center gap-2 mb-4">
-            <div className="bg-accent-green-100 p-2 rounded-lg">
-              <Target className="w-4 h-4 text-accent-green-700" />
-            </div>
-            <span className="font-semibold text-primary-900">Your Investment Goal</span>
-          </div>
-
-          <div className="space-y-4">
-            {/* Goal name */}
-            <div>
-              <label className="block text-sm font-medium text-primary-700 mb-2">
-                What are you saving for?
-              </label>
-              <input
-                type="text"
-                value={goal.name}
-                onChange={(e) => updateGoal('name', e.target.value)}
-                placeholder="House down payment, kids' college, wedding..."
-                className="w-full px-4 py-3 border-2 border-primary-300 rounded-lg focus:ring-2 focus:ring-accent-green-500 focus:border-accent-green-500 transition-all"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Target amount */}
-              <div>
-                <label className="block text-sm font-medium text-primary-700 mb-2">
-                  Target amount
-                </label>
-                <div className="relative">
-                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary-400" />
-                  <input
-                    type="text"
-                    value={goal.amount}
-                    onChange={(e) => {
-                      const value = e.target.value.replace(/[^0-9]/g, '')
-                      updateGoal('amount', value)
-                    }}
-                    placeholder="25000"
-                    className={`w-full pl-9 pr-4 py-3 border-2 rounded-lg focus:ring-2 focus:ring-accent-green-500 transition-all ${
-                      errors.amount
-                        ? 'border-rust-300 focus:border-rust-500'
-                        : 'border-primary-300 focus:border-accent-green-500'
-                    }`}
-                  />
-                </div>
-                {errors.amount && (
-                  <div className="flex items-center gap-1 mt-1 text-rust-600 text-xs">
-                    <AlertCircle className="w-3 h-3" />
-                    <span>{errors.amount}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Timeframe */}
-              <div>
-                <label className="block text-sm font-medium text-primary-700 mb-2">
-                  Years until you need it
-                </label>
-                <div className="relative">
-                  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-primary-400" />
-                  <input
-                    type="text"
-                    value={goal.timeframe}
-                    onChange={(e) => updateGoal('timeframe', e.target.value)}
-                    placeholder="<1, 5, 10, none"
-                    className={`w-full pl-9 pr-4 py-3 border-2 rounded-lg focus:ring-2 focus:ring-accent-green-500 transition-all ${
-                      errors.timeframe
-                        ? 'border-rust-300 focus:border-rust-500'
-                        : 'border-primary-300 focus:border-accent-green-500'
-                    }`}
-                  />
-                </div>
-                {errors.timeframe && (
-                  <div className="flex items-center gap-1 mt-1 text-rust-600 text-xs">
-                    <AlertCircle className="w-3 h-3" />
-                    <span>{errors.timeframe}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+      <div className="space-y-5">
+        <div>
+          {reviewing ? (
+            <label htmlFor="savings-goal-name" className={labelStyle}>Goal name</label>
+          ) : (
+            <StepPrompt htmlFor="savings-goal-name" label="What are you saving for?">
+              Think of something you’d like to pay for before retirement. If you need the money next year, a market drop could leave you short. A flexible date gives you more time to wait.
+            </StepPrompt>
+          )}
+          <input
+            id="savings-goal-name"
+            type="text"
+            value={goal.name}
+            onChange={(event) => updateGoal('name', event.target.value)}
+            placeholder="e.g. Home down payment"
+            className={`${fieldStyle} border-primary-300`}
+          />
         </div>
 
-        {/* Info box about adding more goals later */}
-        <div className="bg-accent-green-50 rounded-lg p-4 border border-accent-green-200">
-          <div className="flex gap-3">
-            <Info className="w-5 h-5 text-accent-green-600 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-primary-700 space-y-1">
-              <p className="font-medium text-primary-900">Have multiple goals?</p>
-              <p>
-                For now, choose your most important goal to help you get started. You'll be able to add more goals in your dashboard, and we'll provide advice on how to organize and prioritize multiple investment goals.
-              </p>
-            </div>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="min-w-0">
+            <label htmlFor="savings-goal-amount" className={labelStyle}>Target amount in dollars</label>
+            <input
+              id="savings-goal-amount"
+              type="text"
+              inputMode="numeric"
+              value={goal.amount}
+              onChange={(event) => updateGoal('amount', event.target.value.replace(/[^0-9]/g, ''))}
+              placeholder="e.g. 25000"
+              aria-invalid={Boolean(errors.amount)}
+              aria-describedby={errors.amount ? 'savings-goal-amount-error' : undefined}
+              className={`${fieldStyle} ${errors.amount ? 'border-rust-600' : 'border-primary-300'}`}
+            />
+            {errors.amount && <p id="savings-goal-amount-error" className="mt-1 text-sm text-rust-700" role="alert">{errors.amount}</p>}
+          </div>
+
+          <div className="min-w-0">
+            <label htmlFor="savings-goal-timeframe" className={labelStyle}>Years until you need it</label>
+            <input
+              id="savings-goal-timeframe"
+              type="text"
+              value={goal.timeframe}
+              onChange={(event) => updateGoal('timeframe', event.target.value)}
+              placeholder="e.g. 5"
+              aria-invalid={Boolean(errors.timeframe)}
+              aria-describedby="savings-goal-timeframe-hint"
+              className={`${fieldStyle} ${errors.timeframe ? 'border-rust-600' : 'border-primary-300'}`}
+            />
+            <p id="savings-goal-timeframe-hint" className={`mt-1 text-sm ${errors.timeframe ? 'text-rust-700' : 'text-primary-600'}`} role={errors.timeframe ? 'alert' : undefined}>
+              {errors.timeframe || 'Use <1 for under a year or “none” for a flexible date.'}
+            </p>
           </div>
         </div>
+        <SavingsAmount
+          id="goal-balance" label="How much have you saved or invested for this goal?"
+          hint="Count cash and investments at today’s value. Leave out retirement and emergency savings."
+          optional value={balance} onChange={setBalance}
+        />
       </div>
 
-      {/* Navigation */}
+      {showApproach && (
+        <div className="mt-5">
+          {validBalance && remainingCents != null && (monthlyTarget != null || savedCents > 0) && (
+            <p className="mb-4 rounded-lg border border-primary-300 bg-onboarding-field px-4 py-3 text-sm text-primary-700" aria-live="polite">
+              {remainingCents === 0 ? <strong className="text-primary-900">You’ve reached your target.</strong> : (
+                <>
+                  {savedCents > 0 && <span className="block">{formatCents(remainingCents)} left to save</span>}
+                  {monthlyTarget != null && (
+                    <>
+                      <strong className="text-base text-primary-900">{formatCents(monthlyTarget * 100)} a month</strong>
+                      {previousTarget != null && previousTarget !== monthlyTarget && ` (was ${formatCents(previousTarget * 100)})`}
+                      {' '}before interest or returns.
+                    </>
+                  )}
+                </>
+              )}
+            </p>
+          )}
+          <h3 className="font-semibold text-primary-900">How would you like to grow this money?</h3>
+          <p className="mt-1 mb-3 text-sm leading-relaxed text-primary-700">
+            {nearTerm
+              ? 'With less than three years, consider a money market fund for smaller swings. Stocks and bonds could be down when you need to sell.'
+              : 'Investing offers growth potential, but the market could be down when you need the money.'}
+          </p>
+          <OptionGrid
+            groupLabel="How to grow this money"
+            options={GOAL_APPROACHES}
+            selectedValue={goal.approach}
+            onChange={(value) => updateGoal('approach', value)}
+          />
+          {goal.approach === 'cash' && (
+            <p className="mt-2 text-sm text-primary-700">Money market funds can lose value and have no FDIC insurance.</p>
+          )}
+        </div>
+      )}
       <StepNavigation
-        onBack={handleBack}
         onNext={handleNext}
         canGoNext={canContinue}
-        nextLabel="Next →"
         isExiting={isExiting}
       />
     </StepContainer>

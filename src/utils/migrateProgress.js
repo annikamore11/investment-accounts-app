@@ -38,12 +38,13 @@ export const rebuildProgressFromAnswers = (journeyData) => {
       .map((step, index) => (step.isAnswered?.(journeyData) ? index : -1))
       .filter((index) => index >= 0)
 
-    completedSteps[section.id] = completed
+    completedSteps[section.id] = completed.map((index) => steps[index].progressIndex ?? index)
     sectionCompletion[section.id] = steps.length > 0 && completed.length === steps.length
     // Resume at the first gap rather than wherever they happened to stop
     // in the old flow, which was a position in a list that's gone.
     const firstGap = steps.findIndex((_, index) => !completed.includes(index))
-    lastStepInSection[section.id] = firstGap >= 0 ? firstGap : Math.max(0, steps.length - 1)
+    const resume = firstGap >= 0 ? firstGap : Math.max(0, steps.length - 1)
+    lastStepInSection[section.id] = steps[resume]?.progressIndex ?? resume
   })
 
   return {

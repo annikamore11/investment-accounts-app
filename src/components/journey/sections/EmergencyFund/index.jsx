@@ -19,10 +19,11 @@ export const emergencyFundConfig = {
   multipleSteps: true,
 
   getSteps: () => [
-    { name: 'Where you bank', Component: BankType, isAnswered: (d) => !!d.bankType },
-    { name: 'Your goal', Component: SelectEmergencyAmount, isAnswered: (d) => !!d.emergencyFundGoal },
+    { name: 'Where you bank', updateLabel: 'Update bank type', Component: BankType, isAnswered: (d) => !!d.bankType },
+    { name: 'Your goal', updateLabel: 'Update balance and goal', Component: SelectEmergencyAmount, isAnswered: (d) => !!d.emergencyFundGoal },
     {
       name: 'What you have now',
+      updateLabel: 'Update account type',
       Component: EmergencyFundAmount,
       isAnswered: (d) => d.hasEmergencyFund !== null && d.hasEmergencyFund !== undefined,
     },

@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { StepChromeProvider } from './ui/StepChromeContext'
+import { SectionIntro } from './GlossaryPage'
 import { SECTION_META, getSectionState, settleStepFields } from '@/utils/sectionFlow'
 import { getSectionSteps } from './journey/sections'
 
@@ -15,13 +16,20 @@ import { getSectionSteps } from './journey/sections'
 // Nothing here advances past the end of the section. Finishing the last
 // question hands back to Home (onFinish), which decides whether that's an
 // unlock moment or a trip to the section's own filled-in page.
-const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, startStep }) => {
+const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, onOpenGlossary, startStep, reviewSections, onJump, reviewing = false, returnHome = false }) => {
   const meta = SECTION_META[sectionId]
   const state = getSectionState(sectionId, journeyData)
   const [stepIndex, setStepIndex] = useState(() => {
     const requested = startStep ?? state?.resumeStep ?? 0
     return Math.min(Math.max(0, requested), Math.max(0, (state?.total || 1) - 1))
   })
+  const [editingAnswer] = useState(() => reviewing && state?.answered.includes(stepIndex))
+
+  // The scroll pane survives step changes, including long itemized budgets.
+  const flowStart = useRef(null)
+  useLayoutEffect(() => {
+    flowStart.current?.scrollIntoView({ block: 'start' })
+  }, [stepIndex])
 
   // Step components call updateJourneyData() and then nextStep() in the
   // same tick, so nextStep has to see the data as it will be, not as this
@@ -34,6 +42,9 @@ const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, start
   const steps = state?.steps || []
   const step = steps[stepIndex]
   const total = steps.length
+  const sectionIndex = reviewSections?.findIndex(({ id }) => id === sectionId)
+  const previousSection = reviewSections?.[sectionIndex - 1]
+  const nextSection = reviewSections?.[sectionIndex + 1]
 
   const settle = useCallback((index, { skipped }) => {
     const data = latest.current
@@ -45,22 +56,29 @@ const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, start
     // who have one), so "was that the last question" can't be decided
     // from the list this render was built with.
     const merged = onUpdate(progress) || { ...data, ...progress }
-    const nextSteps = getSectionSteps(state.section, merged)
-    if (index >= nextSteps.length - 1) {
-      onFinish(sectionId)
-    } else {
-      setStepIndex(index + 1)
+    // Older plans may already have investing preferences but no goal.
+    // Resume at the next gap without repeating those answers during onboarding.
+    const updatedSteps = getSectionSteps(state.section, merged)
+    let next = index + 1
+    if (sectionId === 'investing' && !reviewSections && !reviewing) {
+      const { settled } = getSectionState(sectionId, merged)
+      while (settled.has(next)) next++
     }
-  }, [onFinish, onUpdate, sectionId, state])
+    const followUp = updatedSteps[next]
+    const needsFollowUp = followUp?.requiresAnswer && !followUp.isAnswered(merged)
+    if ((reviewing && !needsFollowUp) || next >= updatedSteps.length) onFinish(sectionId)
+    else setStepIndex(next)
+  }, [onFinish, onUpdate, reviewing, reviewSections, sectionId, state])
 
   const chrome = {
-    onBack: () => setStepIndex((i) => Math.max(0, i - 1)),
-    canGoBack: stepIndex > 0,
-    // Only questions that need something looked up offer a skip — a pay
-    // stub, an APR, a plan document. The ones you can answer off the top
-    // of your head don't, because an escape hatch there is just a way to
-    // end up with an empty plan.
-    onSkip: step?.skippable ? () => settle(stepIndex, { skipped: true }) : undefined,
+    onBack: () => stepIndex === 0 && previousSection
+      ? onJump(previousSection.id, previousSection.total - 1)
+      : setStepIndex((i) => Math.max(0, i - 1)),
+    canGoBack: !reviewing && (stepIndex > 0 || !!previousSection),
+    nextLabel: reviewing ? (editingAnswer ? 'Save changes' : 'Save answer')
+      : reviewSections && stepIndex === total - 1 && !step?.mayAddStep ? (nextSection ? `Continue to ${nextSection.label}` : 'Finish review') : undefined,
+    // Offer skip only for optional questions or details that need a lookup.
+    onSkip: !reviewing && step?.skippable && !((reviewSections || step.optional) && state.answered.includes(stepIndex)) ? () => settle(stepIndex, { skipped: true }) : undefined,
     skipNote: step?.skipNote,
   }
 
@@ -76,35 +94,68 @@ const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, start
   const answeredCount = state.settled.size
 
   return (
-    <div className="mb-14">
+    <div ref={flowStart} className="plan-type mx-auto mb-14 max-w-3xl scroll-mt-1">
       <button
         type="button"
         onClick={onExit}
-        className="mb-7 inline-flex items-center gap-2 text-sm font-semibold text-canvas-muted transition-colors hover:text-canvas-heading"
+        className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-canvas-muted transition-colors hover:text-canvas-heading"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Save and come back later
+        {returnHome || reviewSections?.length > 1 ? 'Back to Home' : reviewing || reviewSections ? `Back to ${meta.label}` : 'Save and come back later'}
       </button>
 
+      {reviewSections?.length > 1 && (
+        <p className="mb-1 text-sm text-canvas-muted">Review all sections · {sectionIndex + 1} of {reviewSections.length}</p>
+      )}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h1 className="text-3xl font-bold tracking-tight text-canvas-heading md:text-[34px]">{meta.label}</h1>
-        <span className="text-sm font-semibold text-canvas-subtle">
-          Question {stepIndex + 1} of {total}
-        </span>
+        <h1 className="text-xl font-semibold tracking-tight text-canvas-heading">
+          {editingAnswer ? step.updateLabel : meta.label}
+        </h1>
+        {!reviewing && (
+          <span className="text-xs font-medium tabular-nums text-canvas-muted">
+            Question {stepIndex + 1} of {total}
+          </span>
+        )}
       </div>
 
-      <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-chrome-border/60">
-        <div
-          className="h-full rounded-full bg-amber-400 transition-all duration-300 motion-reduce:transition-none"
-          style={{ width: `${total > 0 ? ((stepIndex + 1) / total) * 100 : 0}%` }}
-        />
-      </div>
+      {!reviewing && (
+        <div role="progressbar" aria-label="Question progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={stepIndex + 1} className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-chrome-border/60">
+          <div
+            className="h-full rounded-full bg-plan-action transition-[width] duration-300 motion-reduce:transition-none"
+            style={{ width: `${((stepIndex + 1) / total) * 100}%` }}
+          />
+        </div>
+      )}
 
-      <div className="mt-8">
+      {reviewSections && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <label className="font-medium text-canvas-heading" htmlFor="review-question">Jump to a question</label>
+          <select
+            id="review-question"
+            className="min-h-11 min-w-0 max-w-full rounded-lg border border-chrome-border bg-chrome-panel px-3 text-canvas-heading"
+            value={`${sectionId}:${stepIndex}`}
+            onChange={(event) => {
+              const [id, index] = event.target.value.split(':')
+              if (id === sectionId) setStepIndex(Number(index))
+              else onJump(id, Number(index))
+            }}
+          >
+            {reviewSections.map(({ id, label, steps }) => (
+              <optgroup key={id} label={label}>
+                {steps.map(({ name }, index) => <option key={name} value={`${id}:${index}`}>{name}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <p className="w-full text-xs text-canvas-muted">Save changes with the button below each question before jumping ahead.</p>
+        </div>
+      )}
+
+      <div className="mt-5">
         <StepChromeProvider value={chrome}>
           <div key={`${sectionId}-${stepIndex}`} className="fadeInCard">
             <StepComponent
               journeyData={journeyData}
+              reviewing={reviewing}
               updateJourneyData={onUpdate}
               nextStep={() => settle(stepIndex, { skipped: false })}
               prevStep={chrome.onBack}
@@ -117,7 +168,16 @@ const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, start
         </StepChromeProvider>
       </div>
 
-      {answeredCount > 0 && answeredCount < total && (
+      {!reviewing && (
+        <details className="mt-5 border-t border-chrome-border">
+          <summary className="cursor-pointer py-3 text-sm font-medium text-canvas-muted hover:text-canvas-heading">
+            About {meta.label}
+          </summary>
+          <SectionIntro sectionId={sectionId} onOpenGlossary={onOpenGlossary} className="mt-1" />
+        </details>
+      )}
+
+      {!reviewing && answeredCount > 0 && answeredCount < total && (
         <p className="mt-5 text-sm text-canvas-subtle">
           {answeredCount} of {total} answered. Everything you&apos;ve given is already saved.
         </p>

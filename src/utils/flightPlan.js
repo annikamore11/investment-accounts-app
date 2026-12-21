@@ -1,18 +1,20 @@
-// Turns journeyData into one ordered list of financial "tiers" — the
-// Flight Plan shown on Home. Each tier's actions are generated here, once,
+// Builds the financial milestones shown on Home. Each tier's actions are generated here, once,
 // so a Fidelity move or a contribution bump is only ever surfaced in the
 // one tier it actually belongs to, instead of being asked about again in
 // every section that happens to touch the same account.
 
-import { isFidelity } from '@/components/journey/sections/EmergencyFund/accountTypes'
+import { UNKNOWN_PROVIDER } from '@/components/journey/sections/Retirement/providers'
+import { hasFidelityEmergencyFund, isFidelity } from '@/components/journey/sections/EmergencyFund/accountTypes'
+import { needsEmergencyAccount } from '@/utils/accountSetup'
+import { rothLimits } from '@/utils/rothIra'
 import { getLeftover } from '@/utils/budgetMath'
 import {
   getContributionSummary,
   getCombinedSavingsRate,
+  formatRetirementRate,
   getAdditionalSavingsItem,
   getSetupOptions,
   isRothIRAMaxed,
-  ROTH_IRA_ANNUAL_LIMIT,
 } from '@/utils/retirementMath'
 
 // A debt above this rate costs more in interest than a typical investment
@@ -35,13 +37,14 @@ export const TIER_TOPIC_IDS = {
   'invest-beyond-retirement': 'investing',
 }
 
-// The 4 persistent topic pages' display names — shared by the Dashboard's
-// lock messaging and the topic pages themselves.
+// Display names for the plan's destinations and guide back links.
 export const TOPIC_LABELS = {
   budget: 'Budget & Income',
   emergencyFund: 'Emergency Fund',
   retirement: 'Retirement',
   investing: 'Investing',
+  automation: 'Automation',
+  glossary: 'Financial glossary',
 }
 
 // A small starter cushion (common advice: ~$1,000) counts as its own tier,
@@ -49,23 +52,16 @@ export const TOPIC_LABELS = {
 // even when the full goal is still far off.
 const STARTER_EMERGENCY_FUND_TARGET = 1000
 
-// Whether a "move this to Fidelity" action still belongs on the plan.
-// Mirrors RetirementInstitutionsCheck's isEmergencyFundAtFidelity, but an
-// explicit decline (moveToFidelity === false) is its own outcome, not the
-// same as never having asked — someone who already said "no, I'll keep it
-// where it is" shouldn't see the Flight Plan nag them about it anyway.
-export const emergencyFundNeedsFidelityMove = (journeyData) => {
-  if (journeyData.hasEmergencyFund === false) return false
-  if (journeyData.hasEmergencyFund === true) {
-    if (journeyData.moveToFidelity === false) return false
-    return !isFidelity(journeyData.existingEmergencyFundInstitution)
-  }
-  return false
-}
+// An existing account counts wherever it is held. Keep a previously
+// requested transfer on the plan only until it has been completed.
+export const emergencyFundNeedsFidelityMove = (journeyData) =>
+  journeyData.hasEmergencyFund === true && journeyData.moveToFidelity === true
+  && !hasFidelityEmergencyFund(journeyData)
 
 export const rothIraNeedsFidelityMove = (journeyData) => {
   if (journeyData.contributesToOtherRetirementAccount !== true) return false
-  if (journeyData.moveRothIraToFidelity === false) return false
+  if (journeyData.moveRothIraToFidelity !== true) return false
+  if (!journeyData.rothIraInstitution || journeyData.rothIraInstitution === UNKNOWN_PROVIDER) return false
   return !isFidelity(journeyData.rothIraInstitution)
 }
 
@@ -81,6 +77,7 @@ const buildStarterCushionTier = (journeyData) => {
   const current = Number(journeyData.emergencyFundCurrentAmount) || 0
   const target = goal > 0 ? Math.min(STARTER_EMERGENCY_FUND_TARGET, goal) : STARTER_EMERGENCY_FUND_TARGET
   const hasAccount = journeyData.hasEmergencyFund === true
+  const needsAccount = needsEmergencyAccount(journeyData)
   const savedEnough = current >= target
   // A dollar figure alone doesn't finish this — EmergencyFundAmount.jsx's
   // "No" branch plans a Fidelity account but doesn't open one, so money
@@ -90,27 +87,22 @@ const buildStarterCushionTier = (journeyData) => {
   const complete = savedEnough && hasAccount
 
   const actions = []
-  if (!hasAccount) actions.push('Open an emergency fund account at Fidelity')
+  if (needsAccount) actions.push('Choose where to keep your emergency savings')
   if (!savedEnough) actions.push(`Save ${money(target - current)} more toward your starter cushion`)
 
   let callToAction
-  if (!hasAccount) {
-    callToAction = current > 0
-      ? `You have ${money(current)} set aside to put into an account. First step is to open and fund this account to get the max return.`
-      : `Open an emergency fund account at Fidelity, then start setting aside ${money(target)} for surprises.`
+  if (needsAccount) {
+    callToAction = 'Review your account options and decide when to get started.'
   } else if (!savedEnough) {
     callToAction = `You have ${money(current)} saved toward your ${money(target)} starter cushion — add ${money(target - current)} more to hit it.`
   }
 
   return {
     id: 'starter-cushion',
-    // Named for the action it actually asks for, which changes once the
-    // account exists — "starter emergency cushion" told someone with no
-    // account nothing about what to go do.
-    title: hasAccount ? 'Starter emergency cushion' : 'Set up emergency fund account',
-    subtitle: hasAccount
-      ? `${money(target)} set aside for surprises`
-      : `Open the account where your ${money(target)} cushion will live`,
+    title: needsAccount ? 'Set up emergency fund account' : 'Starter emergency cushion',
+    subtitle: needsAccount
+      ? `Choose where to keep your ${money(target)} cushion`
+      : `${money(current)} of ${money(target)} saved`,
     complete,
     actions,
     callToAction,
@@ -120,25 +112,26 @@ const buildStarterCushionTier = (journeyData) => {
 const build401kMatchTier = (journeyData) => {
   if (journeyData.hasEmployer401k !== true) return null
 
-  const { user, company, missingMatch } = getContributionSummary(journeyData)
+  const { user, company, matchKnown, fullMatchContribution, missingMatch } = getContributionSummary(journeyData)
   const { showRoth401kSetup } = getSetupOptions(journeyData)
 
   const actions = []
-  if (missingMatch) actions.push(`Raise your 401(k) contribution to ${company}%`)
+  if (missingMatch) actions.push(`Review contributing ${formatRetirementRate(fullMatchContribution)} to receive the full match`)
   // Tax treatment, not a blocker on capturing the match itself — doesn't
   // gate this tier's `complete`, just rides along as a related action.
   if (showRoth401kSetup) actions.push('Turn on Roth contributions in your 401(k)')
 
   return {
     id: 'capture-401k-match',
-    title: 'Capture the full 401(k) match',
-    subtitle: missingMatch
-      ? `You're at ${user}% — your employer matches up to ${company}%`
-      : `You're already capturing the full ${company}% match`,
-    complete: !missingMatch,
+    title: matchKnown ? 'Capture the full 401(k) match' : 'Find your employer match',
+    subtitle: !matchKnown ? 'Check your benefits portal or ask HR'
+      : company === 0 ? 'No current employer match recorded'
+        : missingMatch ? `You contribute ${formatRetirementRate(user)}. The full match requires ${formatRetirementRate(fullMatchContribution)}.`
+          : `Full employer match of ${formatRetirementRate(company)}`,
+    complete: matchKnown && !missingMatch,
     actions,
     callToAction: missingMatch
-      ? `You're contributing ${user}% to your 401(k), and your employer matches up to ${company}%. Raise your contribution to ${company}% to capture the full match — it's free money.`
+      ? `Consider contributing ${formatRetirementRate(fullMatchContribution)} to receive the full ${formatRetirementRate(company)} employer match if it fits your budget.`
       : undefined,
   }
 }
@@ -167,18 +160,19 @@ const buildFullyFundEmergencyTier = (journeyData) => {
   const goal = Number(journeyData.emergencyFundGoal) || 0
   const current = Number(journeyData.emergencyFundCurrentAmount) || 0
   const hasAccount = journeyData.hasEmergencyFund === true
+  const needsAccount = needsEmergencyAccount(journeyData)
   const savedEnough = goal > 0 && current >= goal
   const needsMove = emergencyFundNeedsFidelityMove(journeyData)
 
   const actions = []
-  if (!hasAccount) actions.push('Open an emergency fund account at Fidelity')
+  if (needsAccount) actions.push('Choose where to keep your emergency savings')
   if (!savedEnough && goal > 0) actions.push(`Save ${money(goal - current)} more toward your full emergency fund`)
   // The one place an emergency-fund-to-Fidelity move is ever surfaced.
   if (needsMove) actions.push('Move your emergency fund to Fidelity')
 
   let callToAction
-  if (!hasAccount) {
-    callToAction = `You have ${money(current)} set aside toward your ${money(goal)} emergency fund. Open and fund an account for it so it starts earning real interest.`
+  if (needsAccount) {
+    callToAction = 'Choose where to keep your emergency savings.'
   } else if (!savedEnough && goal > 0) {
     callToAction = `You have ${money(current)} of ${money(goal)} saved — add ${money(goal - current)} more to fully fund it.`
   } else if (needsMove) {
@@ -187,8 +181,9 @@ const buildFullyFundEmergencyTier = (journeyData) => {
 
   return {
     id: 'fully-fund-emergency-savings',
-    title: 'Fully fund your emergency savings',
+    title: 'Build your emergency savings',
     subtitle: goal > 0 ? `${money(current)} of ${money(goal)} saved` : 'Set a goal to track progress here',
+    ongoing: true,
     complete: hasAccount && savedEnough && !needsMove,
     actions,
     callToAction,
@@ -198,17 +193,18 @@ const buildFullyFundEmergencyTier = (journeyData) => {
 const buildMaxRothIraTier = (journeyData) => {
   const hasRoth = journeyData.contributesToOtherRetirementAccount === true
   const maxed = isRothIRAMaxed(journeyData)
+  const { year, limitCents } = rothLimits(journeyData)
   const needsMove = rothIraNeedsFidelityMove(journeyData)
 
   const actions = []
   let callToAction
   if (!hasRoth) {
-    actions.push('Open a Roth IRA at Fidelity')
-    callToAction = 'Open a Roth IRA at Fidelity to start growing retirement savings tax-free.'
+    actions.push('Check Roth IRA eligibility and learn how to open an account')
+    callToAction = 'See how a Roth IRA works and check whether you can contribute.'
   } else {
     if (!maxed) {
-      actions.push(`Work toward maxing your Roth IRA (${money(ROTH_IRA_ANNUAL_LIMIT)}/year)`)
-      callToAction = `You're contributing to your Roth IRA — work toward maxing it out at ${money(ROTH_IRA_ANNUAL_LIMIT)}/year for the biggest tax-free growth.`
+      actions.push('Check your remaining IRA contribution room for this year')
+      callToAction = 'Check your IRA limit and decide what fits your budget after other contributions this year.'
     }
     // The one place a Roth-IRA-to-Fidelity move is ever surfaced.
     if (needsMove) {
@@ -220,7 +216,8 @@ const buildMaxRothIraTier = (journeyData) => {
   return {
     id: 'max-roth-ira',
     title: 'Max your Roth IRA',
-    subtitle: hasRoth ? `Up to ${money(ROTH_IRA_ANNUAL_LIMIT)}/year` : "You haven't opened one yet",
+    subtitle: hasRoth ? `${year} IRA limit of ${money(limitCents / 100)} before income adjustments`
+      : journeyData.contributesToOtherRetirementAccount === false ? 'No Roth IRA yet' : 'Learn about personal retirement accounts',
     complete: hasRoth && maxed && !needsMove,
     actions,
     callToAction,
@@ -234,7 +231,7 @@ const buildBoostTo15Tier = (journeyData) => {
   return {
     id: 'boost-retirement-to-15',
     title: 'Boost retirement savings to 15%',
-    subtitle: 'Across your 401(k) and Roth IRA combined',
+    subtitle: 'Across your retirement accounts',
     complete: !belowGoal,
     actions: item ? [item.detail] : [],
     callToAction: item ? `You're saving ${combinedTotal}% for retirement, aiming for 15% combined. ${item.detail}` : undefined,
@@ -244,13 +241,13 @@ const buildBoostTo15Tier = (journeyData) => {
 const buildInvestBeyondRetirementTier = (journeyData) => {
   const hasChosenMethod = !!journeyData.investmentMethod
 
-  // A brokerage account is its own account — even at Fidelity, it isn't
-  // the same account as the emergency fund's money market fund, and
-  // there's no field yet tracking whether one's actually been opened.
-  // Surfaced unconditionally until the journey collects that directly.
+  const setup = journeyData.goalAccountSetup
+  const ready = setup?.status === 'ready'
   const actions = []
   if (!hasChosenMethod) actions.push('Decide how you want to invest beyond retirement')
-  actions.push('Open a Fidelity brokerage account for this money')
+  if (!ready) actions.push(setup?.provider === 'fidelity'
+    ? 'Set up long-term investing at Fidelity'
+    : 'Choose an account for long-term investing')
 
   return {
     id: 'invest-beyond-retirement',
@@ -258,17 +255,12 @@ const buildInvestBeyondRetirementTier = (journeyData) => {
     subtitle: 'Taxable brokerage, aligned to your goals',
     complete: hasChosenMethod,
     actions,
-    callToAction: hasChosenMethod
-      ? 'Open a Fidelity brokerage account for your non-retirement investing.'
-      : 'Decide how you want to invest beyond retirement — managed (Fidelity Go) or self-directed — then open a brokerage account for it.',
+    callToAction: actions[0] ?? 'Review your investing approach and contributions.',
   }
 }
 
-// Builders run in the order tiers should appear — the standard personal-
-// finance order-of-operations, not the order journeyData happens to store
-// fields in. A builder returning null means the tier doesn't apply yet
-// (e.g. no 401(k), no debt) and is left out entirely rather than shown as
-// a hollow placeholder.
+// Builder order breaks ties between open priorities. Ongoing goals are
+// recommended when the nearer-term priorities are complete.
 const TIER_BUILDERS = [
   buildStarterCushionTier,
   build401kMatchTier,
@@ -284,12 +276,11 @@ const TIER_BUILDERS = [
 // to know it's actually been deposited anywhere). Instead it's a pointer at
 // whatever the plan's real current priority already is, so the advice
 // never drifts out of sync with the tiers above it.
-const getBonusRecommendation = (journeyData, tiers) => {
+const getBonusRecommendation = (journeyData, targetTier) => {
   if (journeyData.hasBonusIncome !== true) return null
   const amount = Number(journeyData.annualBonusAmount) || 0
   if (amount <= 0) return null
 
-  const targetTier = tiers.find((tier) => !tier.complete)
   if (!targetTier) return null
 
   return {
@@ -299,39 +290,24 @@ const getBonusRecommendation = (journeyData, tiers) => {
   }
 }
 
-// Airline elite status, standing in for "how far along the Flight Plan
-// you are" as one headline word instead of a raw tier count — it borrows
-// the flight motif's own vocabulary (airlines really do sort frequent
-// flyers into exactly these four) rather than inventing a new one.
-export const FLIGHT_RANKS = ['Bronze', 'Silver', 'Gold', 'Platinum']
-
-export const getFlightRank = (tiers) => {
-  if (tiers.length === 0) return FLIGHT_RANKS[0]
-  const fraction = tiers.filter((tier) => tier.complete).length / tiers.length
-  if (fraction >= 1) return FLIGHT_RANKS[3]
-  if (fraction >= 0.5) return FLIGHT_RANKS[2]
-  if (fraction > 0) return FLIGHT_RANKS[1]
-  return FLIGHT_RANKS[0]
-}
-
 export const getFlightPlan = (journeyData) => {
   const built = TIER_BUILDERS
     .map((build) => build(journeyData))
     .filter(Boolean)
 
-  const firstIncompleteIndex = built.findIndex((tier) => !tier.complete)
+  const next = built.find((tier) => !tier.complete && !tier.ongoing)
+    ?? built.find((tier) => !tier.complete)
 
-  const tiers = built.map((tier, index) => ({
+  const tiers = built.map((tier) => ({
     ...tier,
-    state: tier.complete ? 'complete' : index === firstIncompleteIndex ? 'current' : 'later',
+    state: tier.complete ? 'complete' : tier.id === next?.id ? 'current' : 'later',
   }))
 
   return {
     tiers,
     currentTier: tiers.find((tier) => tier.state === 'current') || null,
-    isFullyComplete: firstIncompleteIndex === -1,
-    rank: getFlightRank(tiers),
-    bonusRecommendation: getBonusRecommendation(journeyData, tiers),
+    isFullyComplete: !next,
+    bonusRecommendation: getBonusRecommendation(journeyData, next),
     monthlyLeftover: getLeftover(journeyData),
   }
 }

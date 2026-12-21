@@ -26,25 +26,45 @@ export const SECTION_META = {
     label: 'Emergency Fund',
     short: 'Emergency',
     lead: 'Cash you can reach the same day, for the surprises that would otherwise go on a credit card.',
-    unlockReason: 'We can size your cushion now we know what you spend',
+    unlockReason: 'See how much to save for unexpected expenses.',
+    exploreLabel: 'Explore emergency funds',
   },
   retirement: {
     label: 'Retirement',
     short: 'Retirement',
-    lead: 'Your 401(k), your Roth IRA, and how much of your pay is going into them.',
-    unlockReason: 'Your contribution percentages have a real salary behind them',
+    lead: 'Learn how retirement accounts work and see what you could set aside.',
+    unlockReason: 'See how retirement accounts work and what you could set aside.',
+    exploreLabel: 'Explore retirement accounts',
   },
   investing: {
     label: 'Investing',
     short: 'Investing',
-    lead: 'Money you want before retirement — a house, a sabbatical, anything with a date on it.',
-    unlockReason: 'There is a leftover figure to invest from',
+    lead: 'Explore how investing could help you reach a goal before retirement.',
+    unlockReason: 'See how your timeline affects the choice between saving and investing.',
+    exploreLabel: 'Explore investing',
   },
 }
 
 export const getSection = (sectionId) => SECTION_CONFIGS.find((s) => s.id === sectionId)
 
 const indicesIn = (map, sectionId) => (map?.[sectionId] || [])
+
+export const preserveRetirementProgress = (previous, updated) => {
+  const sectionId = 'retirement'
+  if (previous.hasEmployer401k === updated.hasEmployer401k
+    && previous.contributesToOtherRetirementAccount === updated.contributesToOtherRetirementAccount) return updated
+
+  const section = getSection(sectionId)
+  const before = getSectionSteps(section, previous)
+  const after = getSectionSteps(section, updated)
+  const remap = (index) => after.findIndex(({ name }) => name === before[index]?.name)
+  const progress = Object.fromEntries(['completedSteps', 'skippedSteps', 'staleSteps'].map((field) => [
+    field,
+    { ...updated[field], [sectionId]: indicesIn(updated[field], sectionId).map(remap).filter((index) => index >= 0) },
+  ]))
+
+  return { ...updated, ...progress }
+}
 
 // A step is settled once it's been answered OR deliberately skipped. The
 // difference matters everywhere it's shown — a skipped step is a question
@@ -60,17 +80,31 @@ export const getSectionState = (sectionId, journeyData) => {
   // Steps can disappear when an earlier answer changes (e.g. the 401(k)
   // questions after switching to self-employed), so indices past the
   // current step count are ignored rather than counted.
-  const answered = indicesIn(journeyData.completedSteps, sectionId).filter((i) => i < total)
-  const skipped = indicesIn(journeyData.skippedSteps, sectionId).filter((i) => i < total)
-  const stale = indicesIn(journeyData.staleSteps, sectionId).filter((i) => i < total)
+  const positions = (field) => {
+    const saved = indicesIn(journeyData[field], sectionId)
+    return steps.flatMap((step, index) => {
+      const fromEarlierFlow = field === 'completedSteps' && step.previouslyAnswered?.(journeyData)
+      return saved.includes(step.progressIndex ?? index) || fromEarlierFlow ? [index] : []
+    })
+  }
+  const answered = positions('completedSteps').filter((i) =>
+    (!steps[i].requiresAnswer && steps[i].name !== 'Other retirement savings') || steps[i].isAnswered(journeyData)
+  )
+  const skipped = positions('skippedSteps')
+  const stale = positions('staleSteps')
   const settled = new Set([...answered, ...skipped])
+  const reviewSteps = steps.flatMap(({ name }, index) => {
+    if (stale.includes(index)) return [{ index, name, needsUpdate: true }]
+    if (skipped.includes(index) && !steps[index].optional) return [{ index, name, needsUpdate: false }]
+    return []
+  })
 
   const started = settled.size > 0
   const done = total > 0 && settled.size === total
   // "Done" and "complete" are not the same thing: a section finished with
   // a skipped question still has a hole in it, and anything computed from
   // that hole is an estimate. Kept separate so the UI can say so.
-  const complete = done && skipped.length === 0
+  const complete = done && skipped.every((index) => steps[index].optional)
 
   // The first step that still needs an answer — where "resume" lands.
   // Skipped steps come after the never-visited ones: they were a
@@ -79,7 +113,7 @@ export const getSectionState = (sectionId, journeyData) => {
   const resumeStep = firstUnanswered >= 0 ? firstUnanswered : (skipped[0] ?? 0)
 
   return {
-    section, steps, total, answered, skipped, stale, settled,
+    section, steps, total, answered, skipped, stale, settled, reviewSteps,
     started, done, complete, resumeStep,
     remaining: total - settled.size,
   }
@@ -88,7 +122,12 @@ export const getSectionState = (sectionId, journeyData) => {
 export const isSectionDone = (sectionId, journeyData) => !!getSectionState(sectionId, journeyData)?.done
 
 export const isSectionUnlocked = (sectionId, journeyData) =>
-  sectionId === KEYSTONE_SECTION_ID || isSectionDone(KEYSTONE_SECTION_ID, journeyData)
+  sectionId === KEYSTONE_SECTION_ID
+  || journeyData.keystoneUnlockSeen === true
+  || isSectionDone(KEYSTONE_SECTION_ID, journeyData)
+  || SECTION_CONFIGS.some(({ id }) => id !== KEYSTONE_SECTION_ID && (
+    indicesIn(journeyData.completedSteps, id).length > 0 || indicesIn(journeyData.skippedSteps, id).length > 0
+  ))
 
 // Every section, in order, with the state the sidebar and dashboard both
 // need — computed once per render rather than four times in four places.
@@ -112,7 +151,9 @@ export const getNextSection = (journeyData) => {
 // Writes the whole progress bookkeeping for finishing one step, as a single
 // object — see Home.jsx's updateJourneyData for why separate per-key calls
 // would drop all but the last.
-export const settleStepFields = (journeyData, sectionId, stepIndex, { skipped = false } = {}) => {
+export const settleStepFields = (journeyData, sectionId, position, { skipped = false } = {}) => {
+  const steps = getSectionSteps(getSection(sectionId), journeyData)
+  const stepIndex = steps[position]?.progressIndex ?? position
   const completed = indicesIn(journeyData.completedSteps, sectionId)
   const skippedNow = indicesIn(journeyData.skippedSteps, sectionId)
   const stale = indicesIn(journeyData.staleSteps, sectionId)

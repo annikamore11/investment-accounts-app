@@ -7,6 +7,7 @@ const formatWithCommas = (num) => num.toString().replace(/\B(?=(\d{3})+(?!\d))/g
  * to the parent, and clamps to [min, max].
  */
 export default function DollarInput({
+  id,
   value = '',
   onChange,
   placeholder = '0',
@@ -41,17 +42,18 @@ export default function DollarInput({
 
   return (
     <div
-      className={`flex items-center gap-2 bg-primary-50 rounded-xl ${compact ? 'p-3' : 'p-4'} border-2 border-primary-300 focus-within:border-accent-green-500 transition-all duration-300 ${className}`}
+      className={`flex items-center gap-2 rounded-lg border border-primary-300 bg-onboarding-field ${compact ? 'p-3' : 'p-4'} focus-within:border-accent-green-600 transition-colors ${className}`}
     >
-      <span className={`${textSize} font-bold text-primary-800`}>$</span>
+      <span className={`${textSize} font-medium text-primary-600`}>$</span>
       <input
+        id={id}
         type="text"
         inputMode="numeric"
         value={displayValue}
         onChange={handleChange}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        className={`flex-1 min-w-0 ${textSize} font-bold text-primary-900 bg-transparent outline-none`}
+        className={`flex-1 min-w-0 bg-transparent font-semibold tabular-nums text-primary-900 outline-none ${textSize}`}
       />
     </div>
   )

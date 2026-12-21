@@ -2,8 +2,8 @@ import { convexAuthNextjsProxy, nextjsProxyRedirect } from '@/utils/convexAuth'
 import { platformReturnPath } from '@/utils/signInRedirect'
 
 export default convexAuthNextjsProxy(async (request, { isAuthenticated }) => {
-  const { pathname, searchParams } = request.nextUrl
-  const next = platformReturnPath(pathname, searchParams)
+  const { pathname } = request.nextUrl
+  const next = platformReturnPath(pathname)
   if (next && !(await isAuthenticated())) {
     return nextjsProxyRedirect(request, `/login?${new URLSearchParams({ next })}`)
   }

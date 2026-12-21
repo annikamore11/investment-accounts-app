@@ -3,23 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test --import ./tests/register.mjs 'tests/*.test.mjs'"
   },
   "dependencies": {
     "@convex-dev/auth": "2.1.0",
     "@convex-dev/resend": "0.2.8",
-    "@lottiefiles/react-lottie-player": "^3.6.0",
-    "@splinetool/react-spline": "^4.1.0",
     "@vercel/analytics": "^1.5.0",
     "convex": "1.49.0",
     "lucide-react": "^0.554.0",
     "next": "16.3.5",
     "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "recharts": "^3.5.0"
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

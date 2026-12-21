@@ -1,23 +1,33 @@
-// Un-marks a step as completed and flags it as stale — call this from
-// whatever step invalidated it (e.g. Employment.jsx when employment
-// changes), not from the stale step itself. Cleared automatically once the
-// step is completed again (see nextStep in JourneyFlow.jsx). Kept as its
-// own leaf file (no imports) rather than living in sections/index.js, since
-// that barrel eagerly imports every step component and a step component
-// importing back from it would be circular.
-export const markStepStale = (journeyData, updateJourneyData, sectionId, stepIndex) => {
-  const completed = journeyData.completedSteps[sectionId] || []
+// The progress bookkeeping for a step another answer just invalidated —
+// call this from whatever step invalidated it (e.g. WorkAndAge.jsx when
+// employment changes), not from the stale step itself. Cleared
+// automatically once the step is completed again (see settleStepFields in
+// sectionFlow.js). Kept as its own leaf file (no imports) rather than
+// living in sections/index.js, since that barrel eagerly imports every
+// step component and a step component importing back from it would be
+// circular.
+//
+// Returns the fields rather than writing them, so the caller can merge
+// them into the one write for the whole answer — see settleStepFields for
+// the same pattern, and clearedIncomeFields in budgetMath.js for why
+// per-key writes were a correctness problem and not just a slow one.
+// Returns an empty object when there is nothing to change.
+export const staleStepFields = (journeyData, sectionId, stepIndex) => {
+  const completed = journeyData.completedSteps?.[sectionId] || []
+  const stale = journeyData.staleSteps?.[sectionId] || []
+  const fields = {}
+
   if (completed.includes(stepIndex)) {
-    updateJourneyData('completedSteps', {
+    fields.completedSteps = {
       ...journeyData.completedSteps,
       [sectionId]: completed.filter((i) => i !== stepIndex),
-    })
+    }
   }
-  const stale = journeyData.staleSteps?.[sectionId] || []
   if (!stale.includes(stepIndex)) {
-    updateJourneyData('staleSteps', {
+    fields.staleSteps = {
       ...journeyData.staleSteps,
       [sectionId]: [...stale, stepIndex],
-    })
+    }
   }
+  return fields
 }

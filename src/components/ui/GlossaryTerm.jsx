@@ -2,8 +2,15 @@
 
 import { useState, useEffect, useRef, useId } from 'react'
 import { Info } from 'lucide-react'
+import { getGlossaryEntry } from '@/utils/glossary'
 
-const GlossaryTerm = ({ term, children }) => {
+// Pass `id` to pull the definition from utils/glossary.js, which is also
+// what the Plain English page reads — a term then reads the same wherever
+// it is met, and gets written once. `children` still works for a
+// definition too specific to belong in a general glossary (a particular
+// Fidelity fund, say).
+const GlossaryTerm = ({ id, term, children }) => {
+  const entry = id ? getGlossaryEntry(id) : null
   const [showDefinition, setShowDefinition] = useState(false)
   const popupRef = useRef(null)
   const triggerRef = useRef(null)
@@ -49,6 +56,24 @@ const GlossaryTerm = ({ term, children }) => {
         popupRef.current.style.marginBottom = '0.5rem'
         popupRef.current.style.marginTop = '0'
       }
+
+      // It always opens rightward from the term and is then nudged left by
+      // however much overruns the screen, rather than being flipped to the
+      // term's other side. Two things that cost us before:
+      //
+      // Right-aligning to the term on desktop put any definition in the
+      // left half of the page underneath the sidebar, which sits in its own
+      // stacking context and wins whatever the z-index says — so the first
+      // line was simply covered.
+      //
+      // And flipping sides on a phone overshoots: a 320px box right-aligned
+      // to a term 256px in starts at -64px. Shifting can't do that, because
+      // the left edge is clamped after the right one.
+      const margin = 8
+      let shift = 0
+      if (rect.right > window.innerWidth - margin) shift = window.innerWidth - margin - rect.right
+      if (rect.left + shift < margin) shift = margin - rect.left
+      if (shift !== 0) popupRef.current.style.transform = `translateX(${shift}px)`
     }
   }, [showDefinition])
 
@@ -71,10 +96,16 @@ const GlossaryTerm = ({ term, children }) => {
           id={popupId}
           ref={popupRef}
           role="note"
-          className="absolute z-50 bg-primary-50 border-2 border-accent-green-500 rounded-xl shadow-2xl p-5 w-80 max-w-[calc(100vw-2rem)] mt-2 left-0 md:left-auto md:right-0 block max-h-[80vh] overflow-y-auto"
+          className="absolute z-50 bg-primary-50 border-2 border-accent-green-500 rounded-xl shadow-2xl p-5 w-80 max-w-[calc(100vw-2rem)] mt-2 left-0 block max-h-[80vh] overflow-y-auto"
         >
           <span className="text-sm text-primary-700 text-left block">
-            {children}
+            {children || (entry && (
+              <>
+                <span className="mb-2 block font-semibold text-primary-900">{entry.term}</span>
+                <span className="block">{entry.what}</span>
+                <span className="mt-2 block border-t border-primary-200 pt-2 text-primary-600">{entry.why}</span>
+              </>
+            ))}
           </span>
         </span>
       )}

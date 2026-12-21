@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { annualGrossPay, getPaychecksPerYear } from '@/utils/budgetMath'
 import { Percent } from 'lucide-react'
 import { getPerPaycheckDollarsForPercent, getPercentForPerPaycheckDollars } from '@/utils/retirementMath'
 
@@ -23,65 +24,61 @@ const percentToDollarText = (journeyData, percentText) =>
 const dollarToPercentText = (journeyData, dollarText) =>
   dollarText === '' ? '' : String(Math.round(getPercentForPerPaycheckDollars(journeyData, Number(dollarText) || 0) * 10) / 10)
 
-// journeyData always stores the canonical value as a percent (matching
-// every other field this feeds — getContributionSummary, the combined
-// savings math, etc.) — this just lets someone type in dollars-per-paycheck
-// instead and converts it behind the scenes, so nothing downstream has to
-// know which unit was actually typed.
-//
-// Percent and dollar text are tracked as independent local state rather
-// than one derived from the other on every keystroke — round-tripping a
-// small dollar amount through a percent rounded to one decimal place can
-// land back on "0", which made the dollar field appear to reject digits
-// like "1" the instant they were typed. Each mode's text field is only
-// resynced from the other when the mode is actually switched.
-const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholderPercent, placeholderDollar }) => {
-  const [mode, setMode] = useState('percent')
+// Keep the original dollars when switching display units. Rounding to a
+// tenth of a percent and back can turn an exact IRA limit into an overage.
+const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholderPercent, placeholderDollar, allowCents = false, paycheckCents }) => {
+  const inputId = useId()
+  const grossPerCheck = allowCents ? annualGrossPay(journeyData) / getPaychecksPerYear(journeyData) : 0
+  const toDollars = (percent) => allowCents && percent !== ''
+    ? String(Math.round(grossPerCheck * Number(percent || 0) || 0) / 100)
+    : percentToDollarText(journeyData, percent)
+  const toPercent = (dollars) => allowCents && dollars !== ''
+    ? String(grossPerCheck ? Math.round(Number(dollars) * 1000 / grossPerCheck) / 10 : 0)
+    : dollarToPercentText(journeyData, dollars)
+  const [mode, setMode] = useState(paycheckCents != null ? 'dollar' : 'percent')
   const [percentText, setPercentText] = useState(value ?? '')
-  const [dollarText, setDollarText] = useState(() => percentToDollarText(journeyData, value ?? ''))
-
-  const switchMode = (next) => {
-    if (next === mode) return
-    if (next === 'dollar') {
-      setDollarText(percentToDollarText(journeyData, percentText))
-    } else {
-      setPercentText(dollarToPercentText(journeyData, dollarText))
-    }
-    setMode(next)
-  }
+  const [dollarText, setDollarText] = useState(() => paycheckCents == null ? toDollars(value ?? '') : String(paycheckCents / 100))
 
   const handlePercentChange = (raw) => {
     const sanitized = sanitizePercentText(raw)
     setPercentText(sanitized)
+    setDollarText(toDollars(sanitized))
     onChange(sanitized)
   }
 
   const handleDollarChange = (raw) => {
-    const sanitized = raw.replace(/[^\d]/g, '')
+    const sanitized = allowCents ? raw.replace(/[$,]/g, '') : raw.replace(/[^\d]/g, '')
+    if (allowCents && !/^\d*(?:\.\d{0,2})?$/.test(sanitized)) return
+    const rate = sanitized === '.' ? '' : toPercent(sanitized)
     setDollarText(sanitized)
-    onChange(dollarToPercentText(journeyData, sanitized))
+    setPercentText(rate)
+    onChange(rate, allowCents && rate !== '' ? Math.round(Number(sanitized) * 100) : null)
   }
 
   return (
     <div>
       <div className="flex items-center justify-between gap-3 mb-3">
-        <label className="text-lg sm:text-xl font-semibold text-primary-700">
+        <label htmlFor={inputId} className="text-base font-semibold text-primary-900">
           {label}{' '}
           <span className="font-normal text-primary-500 text-sm">
-            ({mode === 'percent' ? '% of your salary' : 'per paycheck'})
+            ({mode === 'percent' ? '% of gross income' : 'per paycheck'})
           </span>
         </label>
         <div className="flex rounded-lg border-2 border-primary-300 overflow-hidden shrink-0 text-sm font-semibold">
           <button
             type="button"
-            onClick={() => switchMode('percent')}
+            aria-label="Percent of gross income"
+            aria-pressed={mode === 'percent'}
+            onClick={() => setMode('percent')}
             className={`px-3 py-1.5 transition-colors ${mode === 'percent' ? 'bg-accent-green-600 text-white' : 'bg-white text-primary-600 hover:bg-primary-50'}`}
           >
             %
           </button>
           <button
             type="button"
-            onClick={() => switchMode('dollar')}
+            aria-label="Dollars per paycheck"
+            aria-pressed={mode === 'dollar'}
+            onClick={() => setMode('dollar')}
             className={`px-3 py-1.5 transition-colors ${mode === 'dollar' ? 'bg-accent-green-600 text-white' : 'bg-white text-primary-600 hover:bg-primary-50'}`}
           >
             $
@@ -93,6 +90,7 @@ const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholder
         {mode === 'percent' ? (
           <>
             <input
+              id={inputId}
               type="text"
               inputMode="decimal"
               placeholder={placeholderPercent}
@@ -106,8 +104,9 @@ const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholder
           <>
             <span className="absolute left-4 top-3.5 text-primary-500 text-lg font-bold">$</span>
             <input
+              id={inputId}
               type="text"
-              inputMode="numeric"
+              inputMode={allowCents ? 'decimal' : 'numeric'}
               placeholder={placeholderDollar}
               value={dollarText}
               onChange={(e) => handleDollarChange(e.target.value)}
@@ -119,12 +118,12 @@ const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholder
 
       {mode === 'percent' && percentText !== '' && (
         <p className="text-sm text-primary-500 text-center mt-2">
-          ≈ ${percentToDollarText(journeyData, percentText)} per paycheck
+          ≈ ${dollarText} per paycheck
         </p>
       )}
-      {mode === 'dollar' && dollarText !== '' && (
+      {mode === 'dollar' && percentText !== '' && (
         <p className="text-sm text-primary-500 text-center mt-2">
-          ≈ {dollarToPercentText(journeyData, dollarText)}% of your salary
+          ≈ {percentText}% of gross income
         </p>
       )}
     </div>

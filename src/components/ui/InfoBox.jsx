@@ -38,6 +38,7 @@ export default function InfoBox({
 
   return (
     <div
+      data-step-note={type}
       className={`${currentStyle.className} border rounded-xl p-4 mb-6 flex gap-3 animate-fadeIn ${className}`}
     >
       <Icon className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />

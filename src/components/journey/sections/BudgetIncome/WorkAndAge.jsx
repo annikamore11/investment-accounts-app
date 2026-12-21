@@ -4,11 +4,11 @@ import { useState } from 'react'
 import StepContainer from '@/components/ui/StepContainer'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
-import InfoBox from '@/components/ui/InfoBox'
+import StepPrompt from '@/components/ui/StepPrompt'
 import useStepTransition from '@/hooks/useStepTransition'
-import { clearEmployer401kFields } from '@/utils/retirementMath'
-import { clearIncomeFields } from '@/utils/budgetMath'
-import { markStepStale } from '@/utils/journeyProgress'
+import { clearedEmployer401kFields } from '@/utils/retirementMath'
+import { clearedIncomeFields } from '@/utils/budgetMath'
+import { staleStepFields } from '@/utils/journeyProgress'
 
 // What used to be three separate screens — Employment Status, Employer
 // 401(k), Age Range — in the order they were asked. None of them is a
@@ -35,15 +35,6 @@ const AGE_OPTIONS = [
   { value: '46+', label: '46+' },
 ]
 
-const Field = ({ label, caption, children }) => (
-  <div>
-    <h3 className="text-base font-bold text-primary-900">{label}</h3>
-    {caption && <p className="mt-1 mb-3 text-sm text-primary-600">{caption}</p>}
-    {!caption && <div className="mb-3" />}
-    {children}
-  </div>
-)
-
 const WorkAndAge = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepIndexInSection }) => {
   const [employment, setEmployment] = useState(journeyData.employment || '')
   const [has401k, setHas401k] = useState(journeyData.hasEmployer401k ?? null)
@@ -59,16 +50,14 @@ const WorkAndAge = ({ journeyData, updateJourneyData, nextStep, prevStep, getSte
     const previousEmployment = journeyData.employment
     const fields = { employment, age }
 
-    if (atCompany) {
-      fields.hasEmployer401k = has401k
-    } else {
-      // Someone switching away from "employed at a company" could
-      // otherwise leave a stale match/contribution/Roth answer behind.
-      fields.hasEmployer401k = false
-    }
+    fields.hasEmployer401k = atCompany ? has401k : false
 
-    updateJourneyData(fields)
-    if (!atCompany || has401k === false) clearEmployer401kFields(updateJourneyData)
+    // Someone switching away from "employed at a company" could otherwise
+    // leave a stale match/contribution/Roth answer behind.
+    if (!atCompany || has401k === false) {
+      Object.assign(fields, clearedEmployer401kFields())
+      fields.retirementInvestmentChecks = { ...journeyData.retirementInvestmentChecks, workplace: null }
+    }
 
     // Income was already answered, but for a different employment answer
     // than the one just picked — whether taxes are withheld and what
@@ -76,21 +65,26 @@ const WorkAndAge = ({ journeyData, updateJourneyData, nextStep, prevStep, getSte
     // looking answered. ('' before any pick is ever made, so a first-time
     // pick here clears nothing.)
     if (previousEmployment && previousEmployment !== employment) {
-      clearIncomeFields(updateJourneyData)
-      markStepStale(journeyData, updateJourneyData, 'budget', getStepIndexInSection('budget', 'Income'))
+      Object.assign(fields, clearedIncomeFields())
+      const incomeStep = getStepIndexInSection('budget', 'Income')
+      Object.assign(fields, staleStepFields(journeyData, 'budget', incomeStep))
     }
+
+    // One write, not up to 27. Each updateJourneyData call is its own
+    // database write and they are not one transaction, so clearing these
+    // field by field meant a tab closed partway through could persist the
+    // new employment answer without the clears it is supposed to come
+    // with — exactly the stale state the clears exist to prevent.
+    updateJourneyData(fields)
 
     transitionTo(nextStep)
   }
 
   return (
-    <StepContainer
-      title="First, a bit about your work"
-      subtitle="Three quick ones. They decide which questions we ask you later — and which we can skip."
-      isExiting={isExiting}
-    >
+    <StepContainer title="Work and age" isExiting={isExiting}>
       <div className="space-y-7">
-        <Field label="What are you doing for work right now?">
+        <div>
+          <StepPrompt label="Employment status" />
           <OptionGrid
             options={EMPLOYMENT_OPTIONS}
             selectedValue={employment}
@@ -98,37 +92,26 @@ const WorkAndAge = ({ journeyData, updateJourneyData, nextStep, prevStep, getSte
             columns={3}
             groupLabel="Employment status"
           />
-        </Field>
+        </div>
 
         {atCompany && (
           <div className="animate-fadeIn">
-            <Field
-              label="Does your employer offer a 401(k) or 403(b)?"
-              caption="Not sure? Say so — your HR or benefits portal will know, and you can change this later."
-            >
-              <OptionGrid
-                options={HAS_401K_OPTIONS}
-                selectedValue={has401k}
-                onChange={setHas401k}
-                columns={2}
-                groupLabel="Employer retirement plan"
-              />
-            </Field>
-            {has401k === false && (
-              <InfoBox
-                type="warning"
-                message="Worth checking before you settle on this — employer plans often include matching contributions, which is the closest thing to free money in your whole plan."
-              />
-            )}
+            <StepPrompt label="Does your employer offer a 401(k) or 403(b)?">
+              Check your benefits portal or ask HR if your employer offers a plan and matches contributions. You can update this later.
+            </StepPrompt>
+            <OptionGrid
+              options={HAS_401K_OPTIONS}
+              selectedValue={has401k}
+              onChange={setHas401k}
+              groupLabel="Employer retirement plan"
+            />
           </div>
         )}
 
-        <Field
-          label="How old are you?"
-          caption="It changes how long your money has to grow, and what we recommend you put it in."
-        >
+        <div>
+          <StepPrompt label="Age range" />
           <OptionGrid options={AGE_OPTIONS} selectedValue={age} onChange={setAge} columns={4} groupLabel="Age range" />
-        </Field>
+        </div>
       </div>
 
       <StepNavigation

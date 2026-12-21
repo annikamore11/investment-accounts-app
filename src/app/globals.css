@@ -16,6 +16,13 @@
   --color-chrome-hover: var(--chrome-hover);
   --color-rail: var(--rail);
   --color-rail-border: var(--rail-border);
+  --color-plan-action: var(--plan-action);
+  --color-plan-action-text: var(--plan-action-text);
+  --color-plan-warning: var(--plan-warning);
+  --color-plan-action-warning: var(--plan-action-warning);
+  --color-plan-highlight-surface: var(--plan-highlight-surface);
+  --color-onboarding-paper: var(--onboarding-paper);
+  --color-onboarding-field: var(--onboarding-field);
   --color-chart-in: var(--chart-in);
   --color-chart-out: var(--chart-out);
   --color-chart-over: var(--chart-over);
@@ -94,35 +101,51 @@
   --rail-border: #1b4732;
   --brand-logo-brightness: 1;
   --hero-plane: #85bc97;
+  --plan-ground: #121b16;
+  --plan-action: #b7e4c6;
+  --plan-action-text: #173424;
+  --plan-warning: #ffb7a5;
+  --plan-action-warning: #9e3d2a;
+  --plan-highlight-surface: #203c2f;
+  --onboarding-paper: #edf2eb;
+  --onboarding-field: #f7f9f5;
 }
 
 :root[data-theme='light'] {
-  --page-background: #f8faf7;
-  --page-scrollbar-track: #eef4ed;
-  --page-scrollbar-thumb: #8d9d8e;
-  --page-scrollbar-hover: #607362;
+  --page-background: #f6f9f8;
+  --page-scrollbar-track: #edf2f0;
+  --page-scrollbar-thumb: #81958c;
+  --page-scrollbar-hover: #566f63;
   --journey-scrollbar-track: var(--page-scrollbar-track);
   --journey-scrollbar-thumb: var(--page-scrollbar-thumb);
   --journey-scrollbar-hover: var(--page-scrollbar-hover);
-  --journey-ground: #f5f8f3;
-  --journey-gradient: linear-gradient(180deg, #f8faf7 0%, #eef5ee 55%, #e3efe6 100%);
+  --journey-ground: #f1f5f3;
+  --journey-gradient: linear-gradient(180deg, #f4f7f6 0%, #eaf2ee 55%, #dfece5 100%);
   --dawn-ground: #f8faf7;
   --dawn-gradient: linear-gradient(180deg, #f8faf7 0%, #eaf4ed 35%, #f9f2df 100%);
-  --canvas-heading: #161c17;
-  --canvas-text: #273a2c;
-  --canvas-muted: #3e5545;
-  --canvas-subtle: #516556;
+  --canvas-heading: #101d19;
+  --canvas-text: #23352f;
+  --canvas-muted: #384f46;
+  --canvas-subtle: #4c6058;
   --canvas-accent: #815507;
   --canvas-highlight: #745006;
   --canvas-success: #245a41;
-  --chrome: #f8faf7;
+  --chrome: #fafcfb;
   --chrome-panel: #fff;
-  --chrome-border: #c7d1c4;
-  --chrome-hover: #e2ebe1;
-  --rail: #eef5ee;
-  --rail-border: #c7d1c4;
+  --chrome-border: #bbcac3;
+  --chrome-hover: #d5e7dd;
+  --rail: #e7efeb;
+  --rail-border: #bdcec5;
   --brand-logo-brightness: 0.42;
   --hero-plane: #2f6b4f;
+  --plan-ground: #f1f5f3;
+  --plan-action: #19543e;
+  --plan-action-text: #fff;
+  --plan-warning: #9e3d2a;
+  --plan-action-warning: #ffb7a5;
+  --plan-highlight-surface: #dcefe5;
+  --onboarding-paper: #fff;
+  --onboarding-field: #f4f8f6;
 }
 
 .brand-logo {
@@ -310,7 +333,8 @@
 /* Themed scrollbars: the browser default track is off-white and clashes
    hard with the dark forest chrome, most visibly on the sidebar and the
    main scroll pane's own edge. */
-.journey-theme {
+.journey-theme,
+.journey-theme .overflow-y-auto {
   scrollbar-width: thin;
   scrollbar-color: var(--journey-scrollbar-thumb) var(--journey-scrollbar-track);
 }
@@ -466,6 +490,53 @@
      content off-screen. */
   background-color: var(--journey-ground);
   background-image: var(--journey-gradient);
+}
+
+.plan-background {
+  background: var(--plan-ground);
+}
+
+.plan-type {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.plan-readable {
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.55;
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+}
+
+.plan-type :is(h1, h2, h3, h4, h5, h6):not(.font-display) {
+  font-family: inherit;
+}
+
+.onboarding-panel :is([data-step-note='info'], [data-step-note='why']) {
+  border-color: var(--color-primary-300);
+  background-color: var(--onboarding-field);
+  color: var(--color-primary-700);
+}
+
+@layer components {
+  .plan-action {
+    @apply inline-flex min-h-[3.25rem] items-center justify-center gap-2 rounded-lg bg-plan-action px-5 py-3 text-center text-base font-semibold text-plan-action-text transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-plan-action;
+  }
+
+  .plan-surface {
+    @apply rounded-xl bg-chrome-panel p-4 sm:p-6;
+  }
+
+  .plan-priority {
+    @apply border border-plan-action/25 bg-plan-highlight-surface;
+  }
+
+  .onboarding-panel {
+    @apply rounded-xl border border-primary-300/70 bg-onboarding-paper p-5 sm:p-8;
+  }
 }
 
 /* Warmer background for the landing page, sign-in, and account settings. */
@@ -909,42 +980,37 @@
     padding: 0;
   }
 
-  html, body {
+  /* Only the viewport scrolls on document pages. The dashboard has
+     its own scroll pane and needs the full width up to the right edge. */
+  html {
     overflow-x: hidden;
     max-width: 100%;
     background-color: var(--page-background);
-    overflow-y: scroll;
-    /* Match the themed scrollbar below (.journey-theme) — without this,
-       the page-level scrollbar (html/body's own, used on the landing page
-       and anywhere content isn't locked inside a journey-theme-scoped
-       h-screen shell) falls back to the browser's default off-white
-       track, which reads as a separate white scroll strip against the
-       near-black background instead of the same scrollbar just being
-       themed. */
+    overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--page-scrollbar-thumb) var(--page-scrollbar-track);
   }
 
-  html::-webkit-scrollbar,
-  body::-webkit-scrollbar {
+  html:has(.plan-shell) {
+    overflow: hidden;
+  }
+
+  html::-webkit-scrollbar {
     width: 10px;
     height: 10px;
   }
 
-  html::-webkit-scrollbar-track,
-  body::-webkit-scrollbar-track {
+  html::-webkit-scrollbar-track {
     background: var(--page-scrollbar-track);
   }
 
-  html::-webkit-scrollbar-thumb,
-  body::-webkit-scrollbar-thumb {
+  html::-webkit-scrollbar-thumb {
     background-color: var(--page-scrollbar-thumb);
     border-radius: 9999px;
     border: 2px solid var(--page-scrollbar-track);
   }
 
-  html::-webkit-scrollbar-thumb:hover,
-  body::-webkit-scrollbar-thumb:hover {
+  html::-webkit-scrollbar-thumb:hover {
     background-color: var(--page-scrollbar-hover);
   }
 
@@ -956,7 +1022,6 @@
     background-attachment: fixed;
     background-color: transparent;
     min-height: 100%;
-    scrollbar-gutter: stable;
   }
 
   h1, h2, h3, h4, h5, h6 {

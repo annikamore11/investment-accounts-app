@@ -1,5 +1,7 @@
 'use client'
 
+import FundResearch from './FundResearch'
+import { getGoalAccountType, isShortTermGoal } from '@/utils/accountSetup'
 import { TrendingUp, PiggyBank, Shield, BarChart3, Clock, AlertTriangle } from 'lucide-react'
 
 // Fund data with Fidelity research links
@@ -7,8 +9,8 @@ const FUNDS = {
   SPAXX: {
     name: 'SPAXX',
     fullName: 'Fidelity Government Money Market Fund',
-    description: 'Money market fund - keeps your money safe while earning interest',
-    riskLevel: 'safe',
+    description: 'A money market fund that invests in short-term securities.',
+    riskLevel: 'money-market',
     stockPercent: 0,
     url: 'https://fundresearch.fidelity.com/mutual-funds/summary/31617H102'
   },
@@ -86,60 +88,11 @@ const FUNDS = {
   }
 }
 
-// Get recommended funds based on risk tolerance and timeline
-const getRecommendedFunds = (riskTolerance, timelineCategory) => {
-  // Short timeline (1-2 years) - always SPAXX regardless of risk tolerance
-  if (timelineCategory === 'short') {
-    return {
-      primary: [FUNDS.SPAXX],
-      explanation: 'With a short timeline of 1-2 years, we recommend keeping your money safe in a money market fund. The stock market can be volatile in the short term, and you need this money soon.'
-    }
-  }
-
-  // Long timeline (3+ years) - depends on risk tolerance
-  if (riskTolerance === 1) {
-    return {
-      primary: [FUNDS.SPAXX],
-      explanation: 'Based on your risk tolerance of 1, we recommend keeping your money in a safe money market fund, even with a longer timeline.'
-    }
-  }
-
-  if (riskTolerance >= 2 && riskTolerance <= 3) {
-    return {
-      primary: [FUNDS.FASIX, FUNDS.FTANX, FUNDS.FFANX, FUNDS.FASMX],
-      explanation: 'With a moderate-low risk tolerance (2-3) and a longer timeline, you can consider these blended funds that mix stocks with bonds for stability.'
-    }
-  }
-
-  if (riskTolerance >= 4 && riskTolerance <= 6) {
-    return {
-      primary: [FUNDS.FFANX, FUNDS.FASMX, FUNDS.FSANX, FUNDS.FASGX],
-      explanation: 'With a moderate risk tolerance (4-6) and a longer timeline, these blended funds offer a good balance of growth potential and stability.'
-    }
-  }
-
-  // Risk tolerance 7-10
-  return {
-    primary: [FUNDS.FASGX, FUNDS.FAMRX],
-    indexFunds: [FUNDS.FSKAX, FUNDS.FXAIX],
-    explanation: 'With a high risk tolerance (7-10) and a longer timeline, you can consider more aggressive options including high-stock blended funds or pure index funds.'
-  }
-}
-
-const getTimelineCategory = (timeframe) => {
-  if (!timeframe) return 'long'
-
-  const normalized = timeframe.toLowerCase().trim()
-  if (normalized === '<1') return 'short'
-  if (normalized === 'none') return 'long'
-
-  const num = parseInt(timeframe, 10)
-  if (!isNaN(num)) {
-    if (num <= 2) return 'short'
-    return 'long'
-  }
-
-  return 'long'
+// A short timeline changes the explanation, never the available choices.
+const fundsToCompare = (riskTolerance) => {
+  if (riskTolerance <= 3) return [FUNDS.FASIX, FUNDS.FTANX, FUNDS.FFANX, FUNDS.FASMX]
+  if (riskTolerance <= 6) return [FUNDS.FFANX, FUNDS.FASMX, FUNDS.FSANX, FUNDS.FASGX]
+  return [FUNDS.FASGX, FUNDS.FAMRX, FUNDS.FSKAX, FUNDS.FXAIX]
 }
 
 const formatAmount = (amount) => {
@@ -154,11 +107,11 @@ const formatAmount = (amount) => {
 
 const FundCard = ({ fund }) => {
   const getRiskBadge = () => {
-    if (fund.riskLevel === 'safe') {
+    if (fund.riskLevel === 'money-market') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-1 bg-accent-green-100 text-accent-green-800 text-xs font-medium rounded-full">
+        <span className="inline-flex items-center gap-1 px-2 py-1 bg-chrome-hover text-canvas-success text-xs font-medium rounded-full">
           <Shield className="w-3 h-3" />
-          Safe
+          Money market
         </span>
       )
     }
@@ -171,7 +124,7 @@ const FundCard = ({ fund }) => {
       )
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-1 bg-accent-green-100 text-accent-green-800 text-xs font-medium rounded-full">
+      <span className="inline-flex items-center gap-1 px-2 py-1 bg-chrome-hover text-canvas-success text-xs font-medium rounded-full">
         <BarChart3 className="w-3 h-3" />
         {fund.stockPercent}% Stocks
       </span>
@@ -179,40 +132,40 @@ const FundCard = ({ fund }) => {
   }
 
   const getRiskExplanation = () => {
-    if (fund.riskLevel === 'safe') {
-      return 'This is a safe option. Your money earns interest without risk of losing principal.'
+    if (fund.riskLevel === 'money-market') {
+      return 'The yield changes over time. You can lose money, and the fund has no FDIC insurance.'
     }
     if (fund.riskLevel === 'stocks') {
-      return 'This fund is 100% in stocks. It will give you a high chance for growth, but it is risky.'
+      return 'A stock fund can grow over time and can also fall sharply before you need the money.'
     }
-    return `${fund.stockPercent}% stock means ${fund.stockPercent}% risky, ${100 - fund.stockPercent}% safe. The stock portion has growth potential but can lose value, while the bond portion provides stability.`
+    return 'Stocks and bonds can both lose value. Check the fund’s current holdings and fees before deciding.'
   }
 
   return (
-    <div className="bg-white border-2 border-primary-200 rounded-xl p-5 hover:border-primary-300 transition-colors">
+    <div className="plan-surface border border-chrome-border/70 transition-colors hover:border-chrome-border">
       <div className="flex items-start justify-between mb-3">
         <div>
-          <h4 className="text-lg font-bold text-primary-900">{fund.name}</h4>
-          <p className="text-sm text-primary-600">{fund.fullName}</p>
+          <h4 className="text-lg font-semibold text-canvas-heading">{fund.name}</h4>
+          <p className="text-sm text-canvas-muted">{fund.fullName}</p>
         </div>
         {getRiskBadge()}
       </div>
 
-      <p className="text-primary-700 mb-3">{fund.description}</p>
+      <p className="text-canvas-text mb-3">{fund.description}</p>
 
-      <div className="bg-primary-50 rounded-lg p-3 mb-4">
-        <p className="text-sm text-primary-700">{getRiskExplanation()}</p>
+      <div className="bg-chrome-hover rounded-lg p-3 mb-4">
+        <p className="text-sm text-canvas-text">{getRiskExplanation()}</p>
       </div>
 
       {fund.stockPercent > 0 && fund.stockPercent < 100 && (
         <div className="mb-4">
-          <div className="flex justify-between text-xs text-primary-600 mb-1">
+          <div className="flex justify-between text-xs text-canvas-muted mb-1">
             <span>Stocks ({fund.stockPercent}%)</span>
-            <span>Bonds/Safe ({100 - fund.stockPercent}%)</span>
+            <span>Other assets ({100 - fund.stockPercent}%)</span>
           </div>
-          <div className="h-3 bg-primary-200 rounded-full overflow-hidden">
+          <div className="h-3 bg-chrome-hover rounded-full overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-accent-amber-500 to-accent-amber-400"
+              className="h-full bg-canvas-highlight"
               style={{ width: `${fund.stockPercent}%` }}
             />
           </div>
@@ -223,7 +176,7 @@ const FundCard = ({ fund }) => {
         href={fund.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block w-full text-center text-sm px-4 py-2.5 bg-accent-green-600 text-white rounded-lg hover:bg-accent-green-700 transition-colors font-medium"
+        className="plan-action w-full text-sm"
       >
         View on Fidelity
       </a>
@@ -231,150 +184,82 @@ const FundCard = ({ fund }) => {
   )
 }
 
-// Personalized fund recommendations for the self-directed investing path —
-// lives on the Non-Retirement Investing dashboard page (InvestingTopicPage)
-// rather than as a one-time Set Up step, since risk tolerance or goals can
-// change and this should always reflect what's on file right now.
+export function FundComparisons({ riskTolerance }) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {fundsToCompare(riskTolerance).map(fund => <FundCard key={fund.name} fund={fund} />)}
+    </div>
+  )
+}
+
 const InvestingRecommendations = ({ journeyData }) => {
   const goal = journeyData.investingGoals?.[0] || {}
-  const riskTolerance = journeyData.riskTolerance || 5
-  const timelineCategory = getTimelineCategory(goal.timeframe)
-  const recommendations = getRecommendedFunds(riskTolerance, timelineCategory)
+  const riskTolerance = Number(journeyData.riskTolerance) || 5
+  const shortTerm = isShortTermGoal(goal)
+  const cash = getGoalAccountType(goal, journeyData.goalAccountSetup) === 'cash'
+  const investments = <FundComparisons riskTolerance={riskTolerance} />
 
   return (
     <div className="space-y-6 mb-6">
-      <div className="bg-gradient-to-br from-accent-green-50 to-white border-2 border-accent-green-200 rounded-xl p-5">
-        <h3 className="text-xl font-bold text-primary-900 mb-3">{goal.name || 'Your Goal'}</h3>
-        <div className="flex flex-wrap gap-4 text-sm text-primary-700">
+      <div className="plan-surface plan-priority">
+        <h3 className="text-xl font-semibold text-canvas-heading mb-3">{goal.name || 'Your Goal'}</h3>
+        <div className="flex flex-wrap gap-4 text-sm text-canvas-text">
           {goal.amount && (
             <div className="flex items-center gap-2">
-              <PiggyBank className="w-4 h-4 text-accent-green-700" />
+              <PiggyBank className="w-4 h-4 text-canvas-success" />
               <span><strong>Target:</strong> {formatAmount(goal.amount)}</span>
             </div>
           )}
           {goal.timeframe && (
             <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-accent-green-700" />
+              <Clock className="w-4 h-4 text-canvas-success" />
               <span>
                 <strong>Timeline:</strong>{' '}
                 {goal.timeframe === 'none'
                   ? 'No specific timeline'
                   : goal.timeframe === '<1'
                     ? 'Less than 1 year'
-                    : `${goal.timeframe} years`}
+                    : Number(goal.timeframe) === 1 ? '1 year' : `${goal.timeframe} years`}
               </span>
             </div>
           )}
           <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-accent-green-700" />
+            <TrendingUp className="w-4 h-4 text-canvas-success" />
             <span><strong>Risk Tolerance:</strong> {riskTolerance}/10</span>
           </div>
         </div>
       </div>
 
-      <div className="bg-primary-50 border-2 border-primary-200 rounded-xl p-5">
-        <div className="flex gap-3">
-          <div className="bg-primary-100 p-2 rounded-lg flex-shrink-0 h-fit">
-            {timelineCategory === 'short' || riskTolerance === 1 ? (
-              <Shield className="w-5 h-5 text-primary-700" />
-            ) : (
-              <BarChart3 className="w-5 h-5 text-primary-700" />
-            )}
-          </div>
-          <div>
-            <h4 className="font-bold text-primary-900 mb-1">Our Recommendation</h4>
-            <p className="text-primary-700 text-sm">{recommendations.explanation}</p>
-          </div>
-        </div>
-      </div>
+      <section className="space-y-3">
+        <h3 className="text-lg font-semibold text-canvas-heading">{cash ? 'Money market example' : 'Funds to compare'}</h3>
+        <p className="text-sm text-canvas-text">
+          {shortTerm
+            ? 'With less than three years, a money market fund may help limit swings. Stocks and bonds could be down when you need to sell.'
+            : 'Consider how a drop in value could affect your plans, especially if your date is fixed.'}
+        </p>
+        {!cash && <FundResearch />}
+        {cash ? <FundCard fund={FUNDS.SPAXX} /> : investments}
+      </section>
+      <details>
+        <summary className="cursor-pointer py-3 font-medium text-plan-action">
+          {cash ? 'Compare stock and bond funds' : 'Compare a money market fund'}
+        </summary>
+        {cash ? investments : <FundCard fund={FUNDS.SPAXX} />}
+      </details>
 
-      <div className="space-y-4">
-        <h3 className="text-lg font-bold text-primary-900">
-          {recommendations.indexFunds ? 'Blended Funds' : 'Recommended Funds'}
-        </h3>
-
-        {recommendations.primary.length === 1 && recommendations.primary[0].name === 'SPAXX' ? (
-          <div className="bg-accent-green-50 border-2 border-accent-green-200 rounded-xl p-6">
-            <div className="flex items-start gap-4">
-              <div className="bg-accent-green-100 p-3 rounded-lg flex-shrink-0">
-                <Shield className="w-8 h-8 text-accent-green-700" />
-              </div>
-              <div className="flex-1">
-                <h4 className="text-xl font-bold text-primary-900 mb-1">SPAXX</h4>
-                <p className="text-primary-600 mb-3">Fidelity Government Money Market Fund</p>
-                <p className="text-primary-700 mb-4">
-                  This keeps your money safe while earning competitive interest rates (currently around 4-5% APY).
-                  Your principal is protected - you won't lose money due to market fluctuations.
-                </p>
-                <div className="bg-white rounded-lg p-4 border border-accent-green-200 mb-4">
-                  <h5 className="font-semibold text-primary-900 mb-2">Benefits:</h5>
-                  <ul className="space-y-1 text-sm text-primary-700">
-                    <li className="flex gap-2">
-                      <span className="text-accent-green-600 font-bold">✓</span>
-                      <span>No risk of losing principal</span>
-                    </li>
-                    <li className="flex gap-2">
-                      <span className="text-accent-green-600 font-bold">✓</span>
-                      <span>Easy access to your money when you need it</span>
-                    </li>
-                    <li className="flex gap-2">
-                      <span className="text-accent-green-600 font-bold">✓</span>
-                      <span>Earns better interest than most savings accounts</span>
-                    </li>
-                  </ul>
-                </div>
-                <a
-                  href={FUNDS.SPAXX.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-block text-sm px-6 py-2.5 bg-accent-green-600 text-white rounded-lg hover:bg-accent-green-700 transition-colors font-medium"
-                >
-                  View on Fidelity
-                </a>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {recommendations.primary.map(fund => <FundCard key={fund.name} fund={fund} />)}
-          </div>
-        )}
-      </div>
-
-      {recommendations.indexFunds && (
-        <div className="space-y-4">
-          <div className="border-t-2 border-primary-200 pt-6">
-            <h3 className="text-lg font-bold text-primary-900 mb-2">100% Stock Index Funds</h3>
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-4">
-              <div className="flex gap-2">
-                <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-amber-800">
-                  <strong>Higher Risk, Higher Potential:</strong> These funds are 100% invested in stocks.
-                  They offer the highest chance for growth, but your investment can lose significant value during market downturns.
-                  Only invest money you won't need for many years.
-                </p>
-              </div>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              {recommendations.indexFunds.map(fund => <FundCard key={fund.name} fund={fund} />)}
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="bg-primary-50 border border-primary-200 rounded-xl p-5">
-        <h4 className="font-bold text-primary-900 mb-2">Before You Invest</h4>
-        <ul className="space-y-2 text-sm text-primary-700">
+      <div className="plan-surface">
+        <h4 className="font-semibold text-canvas-heading mb-2">Before You Invest</h4>
+        <ul className="space-y-2 text-sm text-canvas-text">
           <li className="flex gap-2">
-            <span className="text-primary-600 font-bold">•</span>
+            <span className="text-canvas-muted font-bold">•</span>
             <span>Click &quot;View on Fidelity&quot; to research each fund&apos;s performance, fees, and details</span>
           </li>
           <li className="flex gap-2">
-            <span className="text-primary-600 font-bold">•</span>
+            <span className="text-canvas-muted font-bold">•</span>
             <span>Past performance doesn&apos;t guarantee future results</span>
           </li>
           <li className="flex gap-2">
-            <span className="text-primary-600 font-bold">•</span>
+            <span className="text-canvas-muted font-bold">•</span>
             <span>Consider consulting a financial advisor for personalized advice</span>
           </li>
         </ul>

@@ -1,7 +1,7 @@
 // Shared by the Retirement section's plan step so "what should this person do
 // next" is computed once from their numbers, not re-derived per component.
 
-import { getGrossMonthlyIncome, getLeftover, getPaychecksPerMonth } from '@/utils/budgetMath'
+import { getFreeToInvest, getGrossMonthlyIncome, getPaychecksPerMonth, getRothRate } from '@/utils/budgetMath'
 
 export const RETIREMENT_GOAL_PERCENT = 15
 
@@ -9,15 +9,19 @@ export const RETIREMENT_GOAL_PERCENT = 15
 // together whenever hasEmployer401k flips to false, so an answer from a
 // previous "employed at a company" pass (match %, contribution %, Roth
 // capability) can't keep feeding the recommendation after someone says
-// they don't have a 401(k) anymore. Called from About/Employer401k.jsx and
-// About/Employment.jsx, the two places that can set hasEmployer401k false.
-export const clearEmployer401kFields = (updateJourneyData) => {
-  updateJourneyData('companyMatch', '')
-  updateJourneyData('userContribution', '')
-  updateJourneyData('matchAfterTenure', null)
-  updateJourneyData('canContributeRothIn401k', null)
-  updateJourneyData('contributingRothIn401k', null)
-}
+// they don't have a 401(k) anymore. Called from WorkAndAge.jsx, the one
+// place that can set hasEmployer401k false.
+//
+// Returns the fields rather than writing them — see clearedIncomeFields
+// in budgetMath.js for why.
+export const clearedEmployer401kFields = () => ({
+  companyMatch: '',
+  employerMatchTiers: [],
+  userContribution: '',
+  matchAfterTenure: null,
+  canContributeRothIn401k: null,
+  contributingRothIn401k: null,
+})
 
 // Dollar amounts throughout this file are computed against gross (pre-tax)
 // pay (getGrossMonthlyIncome), since that's what a real 401(k)/Roth IRA
@@ -46,51 +50,84 @@ export const getPerPaycheckDollarsForPercent = (journeyData, percent) =>
 export const getPercentForPerPaycheckDollars = (journeyData, dollarsPerPaycheck) =>
   getPercentForMonthlyDollars(journeyData, dollarsPerPaycheck * getPaychecksPerMonth(journeyData))
 
-// Whether bridging a percent gap (e.g. increasing a 401(k) contribution)
-// costs more per month than the person currently has left over after
-// expenses — the one place a recommendation needs checking against
-// affordability, not just correctness.
-export const getAffordabilityNote = (journeyData, deltaPercent) => {
-  const deltaDollars = getMonthlyDollarsForPercent(journeyData, deltaPercent)
-  return { deltaDollars, exceedsLeftover: deltaDollars > getLeftover(journeyData) }
+// Whether taking more out of each paycheck costs more per month than the
+// person actually has spare — the one place a recommendation needs
+// checking against affordability, not just correctness.
+//
+// Takes the real cost to take-home in dollars, not a percent of gross: for
+// a traditional contribution those differ by the tax that is no longer
+// withheld, and judging a $304 contribution as a $304 hit would call
+// affordable increases unaffordable. Has401kMatch.jsx already computes the
+// true figure for the panel it shows, and passes it in.
+//
+// Judged against money that isn't already committed, not raw leftover:
+// what is going into a Roth IRA each month cannot also fund a bigger
+// 401(k) contribution.
+//
+// `known` is false until there's a budget to judge against. Without it an
+// unanswered expenses step reads as "spends nothing", which would call
+// every contribution affordable — the one answer worse than staying
+// quiet.
+export const getAffordabilityNote = (journeyData, extraMonthlyCost) => {
+  const free = getFreeToInvest(journeyData)
+  const known = (Number(journeyData.monthlyExpenses) || 0) > 0
+  return { free, known, exceedsFree: known && extraMonthlyCost > free }
 }
 
-// 2026 IRS limit for someone under 50 (https://www.irs.gov/newsroom/401k-limit-increases-to-24500-for-2026-ira-limit-increases-to-7500).
-// The 50+ catch-up limit is $8,600, but age is only collected as a bucket
-// ('46+' etc, see About/AgeRange.jsx) — not precise enough to tell 46 from
-// 55, so this flat limit is used for everyone rather than guessing.
-export const ROTH_IRA_ANNUAL_LIMIT = 7500
+export { ROTH_IRA_ANNUAL_LIMIT } from '@/utils/rothIra'
+
+export function getEmployerMatchPercent(tiers, contribution = Infinity) {
+  let remaining = contribution
+  let match = 0
+  for (const { rate, width } of tiers) {
+    const matched = Math.min(remaining, Number(width))
+    match += matched * Number(rate) / 100
+    remaining -= matched
+  }
+  return match
+}
 
 export const getContributionSummary = (journeyData) => {
   // Authoritative guard, not just a courtesy at write time — these fields
   // only mean anything when there's a 401(k), and treating a stale
   // leftover value (e.g. from a previous "employed at a company" answer
   // before switching to self-employed) as real would silently corrupt
-  // every downstream total. clearEmployer401kFields resets them going
+  // every downstream total. clearedEmployer401kFields resets them going
   // forward; this makes existing saved data self-correct too.
   const hasEmployer401k = journeyData.hasEmployer401k === true
   const user = hasEmployer401k ? (Number(journeyData.userContribution) || 0) : 0
-  const company = hasEmployer401k ? (Number(journeyData.companyMatch) || 0) : 0
-  // A match has to be triggered by your own contribution — contributing
-  // 0% means capturing 0% of it, not the full offered rate. `company`
-  // stays the max on offer (used for "increase to X%" messaging and the
-  // Employer Match stat), while `capturedMatch` is what's actually being
-  // received right now, which is what totals/goals should be built on.
-  const capturedMatch = Math.min(user, company)
+  const matchKnown = hasEmployer401k && journeyData.companyMatch != null && String(journeyData.companyMatch).trim() !== ''
+  const contributionKnown = hasEmployer401k && journeyData.userContribution != null && String(journeyData.userContribution).trim() !== ''
+  const tiers = matchKnown ? journeyData.employerMatchTiers : null
+  const hasTiers = Array.isArray(tiers) && tiers.length > 0
+  const company = hasTiers ? getEmployerMatchPercent(tiers) : matchKnown ? (Number(journeyData.companyMatch) || 0) : 0
+  const fullMatchContribution = hasTiers ? tiers.reduce((total, { width }) => total + Number(width), 0) : company
+  const capturedMatch = hasTiers ? getEmployerMatchPercent(tiers, user) : Math.min(user, company)
   const total = user + capturedMatch
 
   return {
     user,
     company,
+    matchKnown,
+    fullMatchContribution,
     capturedMatch,
     total,
-    missingMatch: user < company,
+    missingMatch: contributionKnown && user + 1e-9 < fullMatchContribution,
+  }
+}
+
+export function getMatchBeforeRothSuggestion(journeyData) {
+  const { missingMatch, fullMatchContribution } = getContributionSummary(journeyData)
+  if (!missingMatch || getOtherAccountPercent(journeyData) <= 0) return null
+  return {
+    title: 'Get more of your employer match',
+    detail: `You’re contributing to your Roth IRA while leaving some employer match on the table. If it fits your budget, consider contributing ${formatRetirementRate(fullMatchContribution)} of your pay to your 401(k) for the full match, then putting any additional retirement savings toward your Roth IRA if eligible.`,
   }
 }
 
 export const getOtherAccountPercent = (journeyData) => (
   journeyData.contributesToOtherRetirementAccount === true
-    ? Number(journeyData.otherRetirementAccountPercent) || 0
+    ? getRothRate(journeyData)
     : 0
 )
 
@@ -110,10 +147,31 @@ export const getCombinedSavingsRate = (journeyData) => {
   }
 }
 
-// Self-reported (see OtherRetirementAccountCheck.jsx) rather than computed
-// from income — more reliable than approximating gross salary from
-// take-home pay, and sidesteps not knowing whether someone qualifies for
-// the 50+ catch-up limit ($8,600 instead of $7,500).
+export const formatRetirementRate = (rate) => `${Math.round(rate * 10) / 10}%`
+
+export function getPlannedRetirementContributions(journeyData, cashflow, allocations) {
+  const gross = cashflow.gross
+  if (!allocations || !Number.isFinite(gross) || gross <= 0) return null
+
+  const { user, capturedMatch, total } = getContributionSummary(journeyData)
+  const payrollCents = Math.round(gross * user)
+  const matchCents = Math.round(gross * capturedMatch)
+  const currentRothCents = Math.round(cashflow.iraMonthly * 100)
+  const rothCents = allocations.roth ?? currentRothCents
+  const extraCents = allocations.retirement ?? 0
+
+  return {
+    payrollCents,
+    matchCents,
+    rothCents,
+    extraCents,
+    ownMonthlyCents: payrollCents + rothCents + extraCents,
+    currentRate: total + currentRothCents / gross,
+    plannedRate: total + (rothCents + extraCents) / gross,
+  }
+}
+// An annualized rate cannot reveal prior deposits or when contributions began.
+// Only count the user's answer toward the milestone.
 export const isRothIRAMaxed = (journeyData) => (
   journeyData.contributesToOtherRetirementAccount === true && journeyData.willMaxRothIRA === true
 )
@@ -124,6 +182,8 @@ export const isRothIRAMaxed = (journeyData) => (
 // goal is computed across accounts. Used by RetirementPlan.jsx as the
 // final item.
 export const getAdditionalSavingsItem = (journeyData) => {
+  const matchSuggestion = getMatchBeforeRothSuggestion(journeyData)
+  if (matchSuggestion) return { severity: 'action', ...matchSuggestion }
   const { user } = getContributionSummary(journeyData)
   const { combinedTotal, belowGoal } = getCombinedSavingsRate(journeyData)
   const hasOther = journeyData.contributesToOtherRetirementAccount === true
@@ -207,19 +267,22 @@ export const getAdditionalSavingsItem = (journeyData) => {
         ? `You're maxing out your Roth IRA this year, so any additional retirement savings beyond the match needs to go into your 401(k) to keep working toward ${RETIREMENT_GOAL_PERCENT}%.`
         : `You're maxing out your Roth IRA this year, so any additional retirement savings needs to go into your 401(k) to keep working toward ${RETIREMENT_GOAL_PERCENT}%.`,
     }
-  } else if (isRothIRAMaxed(journeyData)) {
-    // No 401(k) to "add the rest" to — the Roth IRA is the only
-    // tax-advantaged account available, and it's already maxed. There's a
-    // real next step (a SEP-IRA, Solo 401(k), or taxable investing), but
-    // that's a Flight Plan dashboard "advance to the next tier" feature,
-    // not something to push into this step — so this reads as a genuine
-    // win for now rather than an unfinished task, and skips the usual gap
-    // note below (telling someone "nice work" and "you're $X short" in
-    // the same breath would undercut the point).
-    return {
-      severity: 'done',
-      title: "You're Maxing Out Your Roth IRA",
-      detail: "Nice work — without a 401(k), that's the main tax-advantaged account available to you. Keep going here for now; your dashboard will show more advanced options once you're ready to save beyond this.",
+  } else if (journeyData.hasEmployer401k !== true) {
+    if (isRothIRAMaxed(journeyData)) {
+      return {
+        severity: 'done',
+        title: 'You expect to reach your IRA limit',
+        detail: journeyData.employment === 'self-employed'
+          ? 'If you’d like to save more, explore retirement accounts for self-employed people in the retirement investing guide.'
+          : 'Check your contributions across all your IRAs before putting more money in this year.',
+      }
+    }
+    item = {
+      severity: 'action',
+      title: hasOther ? 'Review your Roth IRA contributions' : 'Explore a Roth IRA',
+      detail: hasOther
+        ? 'Check how much you can still put into your IRA this year. The savings benchmark covers all retirement accounts.'
+        : 'A Roth IRA is one way to invest for retirement without a workplace plan. Check eligibility and choose an amount that fits your budget.',
     }
   } else if (hasOther && alreadyContributing401k) {
     // Reaching here means the Roth IRA isn't maxed yet (that's handled

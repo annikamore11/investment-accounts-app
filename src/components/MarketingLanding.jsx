@@ -1,316 +1,60 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, Compass, Target, Coins, TrendingUp, User, Wallet, Shield, PiggyBank } from 'lucide-react'
-import HeroPlaneFlight from './HeroPlaneFlight'
+import ScoreIntro from './ScoreIntro'
+import FlightBackdrop from './FlightBackdrop'
+import PlanCheckIn from './PlanCheckIn'
 
-// Lightweight scroll-reveal (IntersectionObserver), no animation library —
-// reuses the same fadeIn/slideUp vocabulary already used across the journey
-// instead of introducing framer-motion for one page.
-const Reveal = ({ children, className = '', delayMs = 0 }) => {
-  const ref = useRef(null)
-  const [isVisible, setIsVisible] = useState(false)
-
-  useEffect(() => {
-    const node = ref.current
-    if (!node) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true)
-          observer.disconnect()
-        }
-      },
-      { threshold: 0.15, rootMargin: '-80px' }
-    )
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [])
-
-  return (
-    <div
-      ref={ref}
-      style={{ transitionDelay: `${delayMs}ms` }}
-      className={`transition-all duration-700 ease-out ${
-        isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'
-      } ${className}`}
-    >
-      {children}
-    </div>
-  )
-}
-
-// Types `text` in one character at a time with a blinking cursor that
-// disappears once typing finishes. The hero remounts it on each replay.
-const TypewriterText = ({ text, startDelayMs = 0, speedMs = 16, onComplete }) => {
-  const [charCount, setCharCount] = useState(0)
-  const onCompleteRef = useRef(onComplete)
-
-  useEffect(() => {
-    onCompleteRef.current = onComplete
-  }, [onComplete])
-
-  useEffect(() => {
-    const prefersReducedMotion =
-      typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (prefersReducedMotion) {
-      const complete = setTimeout(() => {
-        setCharCount(text.length)
-        onCompleteRef.current?.()
-      }, 0)
-      return () => clearTimeout(complete)
-    }
-
-    let typed = 0
-    let interval
-    const startTimeout = setTimeout(() => {
-      interval = setInterval(() => {
-        typed += 1
-        setCharCount(typed)
-        if (typed >= text.length) {
-          clearInterval(interval)
-          onCompleteRef.current?.()
-        }
-      }, speedMs)
-    }, startDelayMs)
-
-    return () => {
-      clearTimeout(startTimeout)
-      clearInterval(interval)
-    }
-  }, [text, startDelayMs, speedMs])
-
-  return (
-    <span aria-hidden="true">
-      {text.slice(0, charCount)}
-      {charCount < text.length && (
-        <span
-          className="inline-block w-[0.55ch] -mb-[0.1em] ml-0.5 bg-amber-400"
-          style={{ height: '1em', animation: 'cursorBlink 0.9s step-end infinite' }}
-        />
-      )}
-    </span>
-  )
-}
-
-// Replays the hero flight animation — both the full desktop version and the
-// compact mobile one — every time the hero scrolls back into view, not just
-// once on first load. Keying <HeroPlaneFlight> on this counter forces a
-// full remount on each re-entry, which is the clean way to restart a
-// `both`-fill-mode CSS animation (toggling a class fights the "hold at end
-// state" fill mode; unmounting and remounting the element does not).
-const useReplayOnView = () => {
-  const ref = useRef(null)
-  const [playKey, setPlayKey] = useState(0)
-
-  useEffect(() => {
-    const node = ref.current
-    if (!node) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) setPlayKey((key) => key + 1)
-      },
-      { threshold: 0.2 }
-    )
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [])
-
-  return [ref, playKey]
-}
-
-// The actual five legs of the flight plan, same icon language as the Home
-// dashboard and JourneySidebar so a section reads as the same thing
-// everywhere it appears. Shown in the hero, before the first CTA, so the
-// guided journey is demonstrated rather than only described — a cold
-// visitor sees the real shape of what they're about to do. Labels are
-// shortened for a compact rail (matching Home's own SECTION_BLURBS spirit);
-// full section titles ("Expenses & Income", "Retirement Accounts", etc.)
-// still appear once inside the journey itself.
-const FLIGHT_PLAN_STEPS = [
-  { icon: User, label: 'About You' },
-  { icon: Wallet, label: 'Budget' },
-  { icon: Shield, label: 'Emergency Fund' },
-  { icon: PiggyBank, label: 'Retirement' },
-  { icon: TrendingUp, label: 'Investing' },
-]
-
-// Niche: people just getting started, especially those who find investing
-// overwhelming or confusing — not "beginners" in the abstract. Four pillars
-// of the core value prop: simple, personalized, actionable, and a path
-// forward — not just "beginner-friendly."
-const FEATURES = [
+const STEPS = [
   {
-    icon: Compass,
-    title: 'Radically simple',
-    desc: "No jargon left unexplained, no 47-tab research rabbit hole. A few plain questions about your life, and we handle the rest.",
+    title: 'Start your budget',
+    body: 'Enter your pay, spending and debt payments to see what’s left each month.',
   },
   {
-    icon: Target,
-    title: 'Built around you',
-    desc: 'Every recommendation is based on your real income, expenses, and goals, not generic advice written for someone else.',
+    title: 'Track your score',
+    body: 'Your budget gives you a starting score. Add your savings, retirement and investing details to see which milestones you’ve reached.',
   },
   {
-    icon: Coins,
-    title: 'Free money, fast',
-    desc: "Finish the journey with real accounts open and money that's already yours claimed, like your 401(k) match, not just a to-do list.",
-  },
-  {
-    icon: TrendingUp,
-    title: 'A clear next step',
-    desc: "Once the basics are handled, we point you toward what's next: passive income, growing your retirement, and beyond.",
+    title: 'Follow your personalized plan',
+    body: 'Choose a goal and see how much you can set aside each payday. Step-by-step guides walk you through opening an account and setting up transfers.',
   },
 ]
 
-/**
- * The public landing page — Home.jsx renders this instead of the signed-in
- * dashboard. Flight Path Waypoint world: forest/paper/amber, ClashGrotesk +
- * Gloock (reserved for stat numbers/divider titles only, never this page's
- * prose headlines), blunt radius, no gradients except the hero/CTA's own
- * dawn-background.
- */
-export default function MarketingLanding() {
-  const [heroRef, flightPlayKey] = useReplayOnView()
-  const [typedFlight, setTypedFlight] = useState(null)
-  const planeReady = typedFlight === flightPlayKey
-
+export default function MarketingLanding({ onStart }) {
   return (
-    <div className="journey-theme">
-      {/* ── Hero ── */}
-      <section
-        ref={heroRef}
-        className="relative dawn-background min-h-screen flex items-center pt-28 pb-16 sm:pt-40 overflow-hidden"
-      >
-        {planeReady && <HeroPlaneFlight key={`desktop-flight-${flightPlayKey}`} />}
-        <div className="max-w-4xl mx-auto px-6 sm:px-10 md:px-12 w-full">
-          <div className="relative isolate">
-            {/* Compact rendition of the same hero flight animation, sized for
-                a short wide strip instead of the full-bleed hero — the
-                desktop version above is `hidden` below xl, so without this,
-                mobile/tablet visitors saw no animation at all. Same
-                component, same trail-draw technique, just a smaller box
-                (preserveAspectRatio="none" reflows the artwork to fit it).
-                Absolutely positioned with a negative z-index so it plays
-                BEHIND the headline/copy (like the desktop version behind
-                the whole hero) instead of displacing it as its own block.
-                `isolate` on this wrapper is load-bearing, not decoration:
-                without it establishing its own stacking context, the -z-10
-                child has no local "behind" to sink to and instead escapes
-                all the way to the document root, rendering behind the
-                entire page — including this section's own opaque
-                background — which makes it fully invisible rather than
-                just mis-stacked.
-
-                No `overflow-hidden` here on purpose: this strip only sets
-                the plane's scale, it isn't meant to be its clip box — the
-                flight path banks up well past this short box's top edge
-                by design, and clipping to the strip cut the plane off
-                mid-climb, well inside the visible page instead of at an
-                actual edge. The hero `<section>` above already clips at
-                its own (much larger) bounds, so that's the only clip that
-                should apply. */}
-            <div className="absolute inset-x-0 -top-8 h-60 sm:h-72 xl:hidden pointer-events-none -z-10">
-              {planeReady && (
-                <HeroPlaneFlight
-                  key={`mobile-flight-${flightPlayKey}`}
-                  className="absolute inset-0 pointer-events-none"
-                  planeScale={0.11}
-                />
-              )}
-            </div>
-
-            <Reveal>
-              <h1
-                className="text-4xl sm:text-5xl md:text-6xl font-bold text-canvas-heading mb-7 sm:mb-6 leading-[1.15] sm:leading-[1.05]"
-                aria-label="From learning to earning."
-              >
-                <span aria-hidden="true">
-                  From learning to{' '}
-                  <span className="inline-block mr-1.5 font-display italic text-canvas-accent">
-                    <TypewriterText
-                      key={flightPlayKey}
-                      text="earning"
-                      startDelayMs={500}
-                      speedMs={70}
-                      onComplete={() => setTypedFlight(flightPlayKey)}
-                    />
-                  </span>
-                  .
-                </span>
-              </h1>
-              <p className="max-w-xl text-canvas-muted text-lg md:text-xl mb-5">
-                Simple, personalized to your numbers, and actually actionable. From retirement to savings,
-                we&apos;ll help you feel confident and get set up. Watch money start working for you.
-              </p>
-              <p className="max-w-xl text-canvas-heading font-medium mb-6">
-                FundJoi is completely free. Every tool, guide, and personalized plan is included.
-              </p>
-
-              <div className="flex flex-col sm:flex-row gap-4">
-                <Link
-                  href="/login?mode=signup"
-                  className="group inline-flex items-center justify-center gap-2 px-8 py-4 rounded-lg font-semibold bg-amber-500 text-primary-900 hover:bg-amber-600 transition-colors"
-                >
-                  Get Started Free
-                  <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-                </Link>
-              </div>
-            </Reveal>
-          </div>
-
-          
-        </div>
-      </section>
-
-      {/* ── Bridging the Gap ── */}
-      <section id="how-it-works" className="bg-primary-50 py-20 px-6 md:px-8">
-        <div className="max-w-5xl mx-auto">
-          <Reveal>
-            <h2 className="text-3xl md:text-4xl font-bold text-primary-900 mb-4">
-              Investing doesn't have to feel overwhelming.
-            </h2>
-            <p className="text-base md:text-lg text-primary-700 leading-relaxed mb-12 max-w-2xl">
-              Most advice stops at telling you that you should open an account. FundJoi is
-              built for the moment after that: a simple, personalized plan with the exact
-              steps to actually do it, so you finish having claimed free money, not just
-              read about it.
-            </p>
-          </Reveal>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {FEATURES.map((feature, i) => (
-              <Reveal key={feature.title} delayMs={i * 100}>
-                <div className="bg-white rounded-lg border border-primary-200 p-6 h-full">
-                  <div className="grid place-items-center w-10 h-10 rounded-lg bg-accent-green-100 text-accent-green-700 mb-4">
-                    <feature.icon className="w-5 h-5" />
-                  </div>
-                  <h3 className="font-bold text-primary-900 mb-2">{feature.title}</h3>
-                  <p className="text-sm text-primary-600 leading-relaxed">{feature.desc}</p>
-                </div>
-              </Reveal>
-            ))}
+    <div className="journey-theme plan-type plan-readable bg-(--plan-ground) pt-20 sm:pt-24">
+      <section className="@container relative isolate overflow-hidden text-white">
+        <FlightBackdrop />
+        <div className="mx-auto max-w-7xl px-6 pt-12 pb-[clamp(10rem,48cqw,15rem)] min-[1800px]:min-h-[30vw] @2xl:px-8 @2xl:py-[clamp(4rem,7vw,8rem)] lg:px-12">
+          <div className="max-w-2xl @2xl:w-[54%]">
+            <h1 className="leading-[1.04] tracking-[-0.045em]">
+              <span className="block text-[clamp(2.5rem,5vw,4.5rem)] leading-[1.04] tracking-[-0.045em]">
+                Get Your <span className="font-display block font-normal tracking-[-0.025em] text-[#ffdc91] italic">Financial Score</span>
+              </span>
+            </h1>
+            <ScoreIntro onStart={onStart} />
           </div>
         </div>
       </section>
 
-      {/* ── Final CTA ── */}
-      <section className="dawn-background py-24 px-6">
-        <Reveal className="max-w-2xl mx-auto text-center">
-          <h2 className="text-3xl md:text-4xl font-bold text-canvas-heading mb-4">
-            Ready to stop feeling overwhelmed and just get started?
-          </h2>
-          <p className="text-lg text-canvas-muted mb-8">
-            Create a free account to start your Financial Flight Path and save your progress. No credit card required.
-          </p>
-          <Link
-            href="/login?mode=signup&next=%2Fjourney"
-            className="group inline-flex items-center justify-center gap-2 px-8 py-4 rounded-lg font-semibold bg-amber-500 text-primary-900 hover:bg-amber-600 transition-colors"
-          >
-            Start Your Free Journey
-            <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-          </Link>
-        </Reveal>
+      <section id="how-it-works" className="mx-auto max-w-7xl px-6 py-12 sm:px-8 lg:px-12 lg:py-16">
+        <h2 className="mb-8 text-3xl font-semibold tracking-tight text-canvas-heading">How it works</h2>
+        <ol className="grid gap-7 md:grid-cols-3 lg:gap-12">
+          {STEPS.map(({ title, body }, index) => (
+            <li key={title} className="border-t border-chrome-border pt-5">
+              <span className="text-xs font-semibold tracking-widest text-plan-action" aria-hidden="true">0{index + 1}</span>
+              <h3 className="mt-3 text-xl font-semibold tracking-tight text-canvas-heading">{title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-canvas-muted">{body}</p>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-12">
+          <PlanCheckIn collapsed />
+        </div>
+        <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <button type="button" onClick={onStart} className="plan-action rounded-full">Start my budget</button>
+          <Link href="/login" className="inline-flex min-h-11 items-center text-sm font-medium text-plan-action hover:underline">Sign in to update your plan</Link>
+        </div>
       </section>
     </div>
   )

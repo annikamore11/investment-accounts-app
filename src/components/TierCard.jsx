@@ -21,27 +21,31 @@ const TierCard = ({ tier, journeyData, onUpdate, onOpenGuide }) => {
   const Icon = TIER_ICONS[tier.id]
   const isComplete = tier.complete
 
+  // Done vs still to do is carried by more than hue: the done card takes a
+  // check mark, the pending one keeps its own icon. The colours are the
+  // theme's success and highlight inks, which flip with dark mode — the
+  // fixed green/amber here did not.
   return (
     <div
       className={`rounded-xl border-[1.5px] p-5 ${
-        isComplete ? 'border-accent-green-200 bg-accent-green-50/40' : 'border-amber-200 bg-amber-50/40'
+        isComplete ? 'border-canvas-success/35 bg-canvas-success/[0.07]' : 'plan-priority'
       }`}
     >
       <div className="flex items-start gap-3.5">
         <span
-          className={`w-11 h-11 rounded-full bg-white border-[3px] flex items-center justify-center shrink-0 ${
-            isComplete ? 'border-accent-green-500' : 'border-amber-400'
+          className={`w-11 h-11 rounded-full bg-chrome-panel border-[3px] flex items-center justify-center shrink-0 ${
+            isComplete ? 'border-canvas-success/60' : 'border-canvas-highlight/70'
           }`}
         >
           {isComplete ? (
-            <Check className="w-5 h-5 text-accent-green-600" />
+            <Check className="w-5 h-5 text-canvas-success" />
           ) : (
-            Icon && <Icon className="w-5 h-5 text-amber-700" />
+            Icon && <Icon className="w-5 h-5 text-canvas-highlight" />
           )}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-base font-bold text-primary-900">{tier.title}</div>
-          <div className="text-sm text-primary-600 mt-0.5">{tier.subtitle}</div>
+          <div className="text-base font-semibold text-canvas-heading">{tier.title}</div>
+          <div className="text-sm text-canvas-muted mt-0.5">{tier.subtitle}</div>
           {/* Bullets, not checkbox squares. These lines are a description
               of what the step involves and nothing here is clickable —
               drawn as empty checkboxes they invited a click that did
@@ -50,8 +54,8 @@ const TierCard = ({ tier, journeyData, onUpdate, onOpenGuide }) => {
           {!isComplete && tier.actions.length > 0 && (
             <ul className="mt-3 space-y-2">
               {tier.actions.map((action) => (
-                <li key={action} className="flex items-start gap-2.5 text-sm text-primary-700">
-                  <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-accent-green-600 shrink-0" />
+                <li key={action} className="flex items-start gap-2.5 text-sm text-canvas-text">
+                  <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-canvas-success shrink-0" />
                   {action}
                 </li>
               ))}

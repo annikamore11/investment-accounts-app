@@ -21,25 +21,28 @@ export const budgetConfig = {
   multipleSteps: true,
 
   getSteps: () => [
-    { name: 'Work and age', Component: WorkAndAge, isAnswered: (d) => !!d.employment && !!d.age },
+    { name: 'Work and age', updateLabel: 'Update work details', Component: WorkAndAge, isAnswered: (d) => !!d.employment && !!d.age },
     {
       name: 'Monthly spending',
+      updateLabel: 'Update spending',
       Component: MonthlyExpensesEstimate,
       isAnswered: (d) => d.needsExpenseHelp !== null && d.monthlyExpenses !== '' && d.monthlyExpenses !== undefined,
     },
     {
       name: 'Debt',
+      updateLabel: 'Update debts',
       Component: Debt,
       isAnswered: (d) => d.hasDebt !== null && d.hasDebt !== undefined,
       skippable: true,
-      skipNote: 'Balances and rates mean three logins for most people. Without them we still plan around your spending — we just can\u2019t tell you which debt to clear first.',
+      skipNote: 'Skip for now and your plan won’t include debt payments.',
     },
     {
       name: 'Income',
+      updateLabel: 'Update pay and bonus',
       Component: Income,
-      isAnswered: (d) => !!(d.monthlyIncome || d.netIncomeSelfEmployed) && d.hasBonusIncome !== null,
+      isAnswered: (d) => (d.netMonthlyIncome === 0 || !!(d.netMonthlyIncome || d.monthlyIncome || d.netIncomeSelfEmployed)) && d.hasBonusIncome !== null,
       skippable: true,
-      skipNote: 'Your gross pay is usually only on a pay stub. Skip it and your budget still works; the retirement percentages later on will be estimates until you fill it in.',
+      skipNote: 'Add your pay later to see what’s left each month.',
     },
   ],
 }

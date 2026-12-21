@@ -1,25 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowRight, Award, Check, LockOpen } from 'lucide-react'
-
-// The moment the keystone section lands: section done, first ranking, and
-// the three sections it was holding shut swing open at once.
-//
-// It explains the gate at the same time as removing it — each row says
-// what the section couldn't have asked before. A lock that tells you why
-// it was locked reads as earned; one that doesn't reads as arbitrary.
-const RANK_STYLES = {
-  Bronze: 'border-orange-300 bg-orange-50 text-orange-700',
-  Silver: 'border-slate-300 bg-slate-100 text-slate-600',
-  Gold: 'border-amber-300 bg-amber-50 text-amber-700',
-  Platinum: 'border-sky-300 bg-sky-50 text-sky-700',
-}
+import { ArrowRight, Check, LockOpen } from 'lucide-react'
 
 const FIRST_ROW_MS = 500
 const ROW_STAGGER_MS = 420
 
-const SectionUnlockReveal = ({ sectionLabel, rank, opened, onDone }) => {
+const SectionUnlockReveal = ({ sectionLabel, opened, chooseFocus, onDone }) => {
   const [shown, setShown] = useState(0)
   const count = opened.length
 
@@ -31,7 +18,7 @@ const SectionUnlockReveal = ({ sectionLabel, rank, opened, onDone }) => {
   }, [count])
 
   return (
-    <div className="mx-auto flex min-h-[70vh] w-full max-w-2xl flex-col justify-center py-10">
+    <div className="plan-type mx-auto flex min-h-[70vh] w-full max-w-2xl flex-col justify-center py-10">
       <div className="text-center">
         <span className="tier-unlock-pop mx-auto grid h-20 w-20 place-items-center rounded-full bg-accent-green-500 text-white">
           <Check className="h-10 w-10" strokeWidth={3.5} aria-hidden="true" />
@@ -40,24 +27,18 @@ const SectionUnlockReveal = ({ sectionLabel, rank, opened, onDone }) => {
           {sectionLabel} done
         </h1>
         <p className="mx-auto mt-3 max-w-md text-base text-canvas-muted md:text-[17px]">
-          That&apos;s the foundation. Everything else on your path is built from those answers.
+          See which milestones you’ve reached and what to work on next.
         </p>
       </div>
 
-      <div className={`mt-8 flex items-center gap-4 rounded-2xl border-2 p-5 ${RANK_STYLES[rank] || RANK_STYLES.Bronze}`}>
-        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full border-2 border-current bg-white">
-          <Award className="h-6 w-6" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-bold uppercase tracking-wider">Your flight status</div>
-          <div className="text-xl font-bold leading-tight text-primary-900 md:text-[22px]">{rank} Tier</div>
-        </div>
-        <span className="shrink-0 text-right text-sm font-semibold">
-          Your first
-          <br />
-          ranking
-        </span>
-      </div>
+      <button
+        type="button"
+        onClick={onDone}
+        className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 py-4 text-base font-bold text-primary-900 transition-colors hover:bg-amber-500 sm:px-6 sm:text-[17px]"
+      >
+        See my starting FundJoi Score
+        <ArrowRight className="size-[18px] shrink-0" strokeWidth={2.5} aria-hidden="true" />
+      </button>
 
       {count > 0 && (
         <>
@@ -86,20 +67,12 @@ const SectionUnlockReveal = ({ sectionLabel, rank, opened, onDone }) => {
           </ul>
 
           <p className="mt-4 text-sm leading-relaxed text-canvas-subtle">
-            Do them in whatever order you like &mdash; or do none of them today. Your path already knows what comes
-            first.
+            {chooseFocus
+              ? 'Explore emergency savings, retirement and investing. Then choose what to focus on first.'
+              : 'You can update any of these sections as your plans change.'}
           </p>
         </>
       )}
-
-      <button
-        type="button"
-        onClick={onDone}
-        className="mt-7 inline-flex items-center justify-center gap-2.5 rounded-xl bg-amber-400 px-6 py-4 text-[17px] font-bold text-primary-900 transition-colors hover:bg-amber-500"
-      >
-        See my Financial Flight Path
-        <ArrowRight className="h-[18px] w-[18px]" strokeWidth={2.5} aria-hidden="true" />
-      </button>
     </div>
   )
 }
