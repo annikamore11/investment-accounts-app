@@ -8,7 +8,7 @@ import { getSectionPlan } from '@/utils/sectionPlan'
 import { needsEmergencyAccount } from '@/utils/accountSetup'
 import { emergencyFundNeedsFidelityMove } from '@/utils/flightPlan'
 import FidelityTransfers from './journey/sections/EmergencyFund/FidelityTransfers'
-import { FIDELITY, emergencyAccount, emergencyAccountLabel, hasFidelityEmergencyFund } from './journey/sections/EmergencyFund/accountTypes'
+import { FIDELITY, emergencyAccount, emergencyAccountLabel, hasFidelityEmergencyFund, offerFidelityMove } from './journey/sections/EmergencyFund/accountTypes'
 
 // The flightPlan.js tiers that belong to this topic — same tier data the
 // main dashboard uses, just filtered down to the ones relevant here.
@@ -32,10 +32,12 @@ const OpenAccountCard = ({ isMoving, onOpenGuide, onConfirm, onDefer }) => (
       onClick={() => onOpenGuide?.('fidelity-setup')}
       className="plan-action my-3 w-full sm:w-fit"
     >
-      Open the guide <ArrowRight className="size-4" aria-hidden="true" />
+      Open the Fidelity guide <ArrowRight className="size-4" aria-hidden="true" />
     </button>
     <TaskCheckbox onChange={onConfirm} label={isMoving ? "I've moved it to Fidelity" : "I've opened my Fidelity account"} />
-    {onDefer && <button type="button" className="mt-2 min-h-11 px-2 text-sm font-medium text-canvas-muted hover:text-canvas-heading" onClick={onDefer}>Decide later</button>}
+    <button type="button" className="mt-2 min-h-11 px-2 text-sm font-medium text-canvas-muted hover:text-canvas-heading" onClick={onDefer}>
+      {isMoving ? 'Keep my current account' : 'Decide later'}
+    </button>
   </Panel>
 )
 
@@ -85,7 +87,7 @@ const EmergencyFundTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sect
       description: 'Where the money is kept, and the bank you use',
       content: <>
         {(needsAccount || needsMove) && (
-          <OpenAccountCard isMoving={needsMove} onOpenGuide={onOpenGuide} onConfirm={needsMove ? markMoved : markOpened} onDefer={needsAccount ? defer : undefined} />
+          <OpenAccountCard isMoving={needsMove} onOpenGuide={onOpenGuide} onConfirm={needsMove ? markMoved : markOpened} onDefer={needsMove ? () => onUpdate('moveToFidelity', false) : defer} />
         )}
         <Panel title="Where you keep your savings" step="What you have now">
           <FactList>
@@ -122,9 +124,23 @@ const EmergencyFundTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sect
       content: <FidelityTransfers />,
     })
   }
-  const nextStep = needsEmergencyAccount(journeyData)
-    ? { label: 'Set up your emergency fund account', view: 'account', accountSetup: true }
-    : needsMove && toGo === 0 ? { label: 'Review where you keep your emergency fund', view: 'account' } : null
+  let nextStep = null
+  if (needsEmergencyAccount(journeyData) || needsMove) {
+    nextStep = {
+      label: needsMove ? 'Move your emergency savings to Fidelity' : 'Set up your emergency fund account',
+      view: 'account', accountSetup: true,
+    }
+  } else if (!atFidelity && journeyData.moveToFidelity == null && (offerFidelityMove(type) || type === 'bank')) {
+    // Older plans recorded the bank account without asking about a move.
+    const index = sectionState.steps.findIndex(({ name }) => name === 'What you have now')
+    if (index >= 0) {
+      nextStep = {
+        label: 'Could your emergency savings earn more?',
+        description: 'Compare your bank account with Fidelity and decide where to keep your money.',
+        onClick: () => onReviewStep(index),
+      }
+    }
+  }
 
   return (
     <TopicPageShell

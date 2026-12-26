@@ -11,8 +11,7 @@ import SelectEmergencyAmount from './SelectEmergencyAmount'
 // fund is now reads as the section's own lead line (see SECTION_META in
 // utils/sectionFlow.js), which costs nobody a click. No Summary step
 // either — the Emergency Fund topic page is the summary, live, and it's
-// where opening the account is walked through (FidelitySetupGuide.jsx,
-// surfaced from there rather than mid-onboarding).
+// where users confirm any account changes after the optional Fidelity guide.
 export const emergencyFundConfig = {
   id: 'emergencyFund',
   title: 'Emergency Fund',

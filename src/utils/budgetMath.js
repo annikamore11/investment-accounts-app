@@ -165,40 +165,31 @@ export const getIncomeFigures = (journeyData, overrides = null) => {
 // Take-home: what the budget is built on.
 export const getMonthlyIncome = (journeyData) => getIncomeFigures(journeyData).net
 
-// A bonus is a windfall, not steady pay — it deliberately doesn't touch
-// getMonthlyIncome/getLeftover (the budget figures should reflect what's
-// reliably there every month, not a number inflated by money that shows up
-// once a year). It only counts toward gross, below, since 401(k)/Roth IRA
-// contribution percentages are set against total annual comp, not just
-// base salary.
-export const getAnnualBonusMonthlyEquivalent = (journeyData) =>
-  journeyData.hasBonusIncome === true ? (Number(journeyData.annualBonusAmount) || 0) / 12 : 0
-
-// Gross (pre-tax) monthly income — what a 401(k)/Roth IRA contribution
-// percentage is actually set against, unlike getMonthlyIncome above (which
-// is deliberately take-home, for budgeting). Settled by getIncomeFigures,
-// so when this is the worked-out side it already has any 401(k)
-// contribution added back rather than understating gross by exactly the
-// amount being contributed.
-export const getGrossMonthlyIncome = (journeyData) =>
-  getIncomeFigures(journeyData).gross + getAnnualBonusMonthlyEquivalent(journeyData)
+// Recurring contributions use regular pay before taxes and payroll deductions.
+export const getGrossMonthlyIncome = (journeyData) => getIncomeFigures(journeyData).gross
 
 // Use an original gross salary or paycheck when available. Annualizing the
 // budget's rounded monthly pay can move a contribution across a limit.
-export function annualGrossPay(data) {
+export function annualBasePay(data) {
   const entered = Number(data.incomeEntryAmount)
   if (data.incomeEntryBasis === 'gross' && entered > 0) {
     const periods = data.incomeEntryMode === 'salary' ? 1 : getPaychecksPerYear(data)
-    return entered * periods + (data.hasBonusIncome ? Number(data.annualBonusAmount) || 0 : 0)
+    return entered * periods
   }
   return Math.round(getGrossMonthlyIncome(data) * 12)
+}
+
+// Annual income checks include irregular pay even though contributions exclude it.
+export function annualGrossPay(data) {
+  const bonus = data.hasBonusIncome === true ? Number(data.annualBonusAmount) || 0 : 0
+  return annualBasePay(data) + bonus
 }
 
 // A fixed dollar election stays fixed when income changes. Recompute
 // its displayed percentage against the updated pay.
 export function getRothRate(data) {
   if (data.rothIraPerPaycheckCents == null) return Number(data.otherRetirementAccountPercent) || 0
-  const gross = annualGrossPay(data)
+  const gross = annualBasePay(data)
   if (!gross) return 0
   return Math.round(data.rothIraPerPaycheckCents * getPaychecksPerYear(data) * 10 / gross) / 10
 }
@@ -257,11 +248,6 @@ export const getLeftover = (journeyData) =>
 // unlike a 401(k) it doesn't reduce take-home — it spends what's left of
 // it. Keeping the two apart is what stops the same dollars being counted
 // twice (see getPayrollDeductions, which deliberately excludes this).
-//
-// Measured against base gross, not gross-with-bonus as retirementMath's
-// percent-to-dollars does: this figure has to reconcile with take-home in
-// the money-flow breakdown, and a bonus is deliberately kept out of the
-// monthly budget. The two differ only for someone with a bonus.
 export const getRetirementFromTakeHome = (journeyData) => {
   if (journeyData.contributesToOtherRetirementAccount !== true) return 0
   if (journeyData.rothIraPerPaycheckCents != null) {
@@ -269,7 +255,7 @@ export const getRetirementFromTakeHome = (journeyData) => {
   }
   const percent = Number(journeyData.otherRetirementAccountPercent) || 0
   if (!(percent > 0)) return 0
-  return Math.round(getIncomeFigures(journeyData).gross * (percent / 100))
+  return Math.round(getGrossMonthlyIncome(journeyData) * (percent / 100))
 }
 
 // What's actually unspoken for: left over after living costs *and* after

@@ -76,7 +76,7 @@ export default function AccountSettings() {
             <header className="mb-6">
               <h1 className="text-3xl font-semibold tracking-tight text-canvas-heading md:text-4xl">Account</h1>
               <p className="mt-2 text-sm leading-relaxed text-canvas-muted">
-                Your name, how FundJoi looks, and what happens to your data.
+                Your name, how Monjoy looks, and what happens to your data.
               </p>
             </header>
 
@@ -145,7 +145,7 @@ function NameSection({ user }) {
   }
 
   return (
-    <Panel title="Your name" description="What FundJoi calls you across the app.">
+    <Panel title="Your name" description="What Monjoy calls you across the app.">
       <form onSubmit={handleSave} className="space-y-3">
         <div>
           <label htmlFor="full-name" className="block text-sm font-medium text-canvas-heading">Full name</label>

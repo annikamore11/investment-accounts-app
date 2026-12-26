@@ -23,13 +23,7 @@ export const clearedEmployer401kFields = () => ({
   contributingRothIn401k: null,
 })
 
-// Dollar amounts throughout this file are computed against gross (pre-tax)
-// pay (getGrossMonthlyIncome), since that's what a real 401(k)/Roth IRA
-// contribution % is actually set against — using take-home pay instead
-// would understate every dollar figure for anyone whose taxes are
-// withheld. Both paths in Income.jsx collect real gross now (the
-// self-employed path directly; the taxes-withheld path via a salary-or-
-// paycheck entry), so this is exact rather than estimated.
+// Use regular pre-tax pay for both directions of the conversion.
 export const getMonthlyDollarsForPercent = (journeyData, percent) =>
   Math.round(getGrossMonthlyIncome(journeyData) * (percent / 100))
 

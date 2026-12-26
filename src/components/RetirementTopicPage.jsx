@@ -107,7 +107,7 @@ const ContributionsPanel = ({ journeyData }) => {
       step={has401k ? '401(k) details' : undefined}
       description={`Regular contributions compared with the ${RETIREMENT_GOAL_PERCENT}% benchmark.`}
     >
-      <Meter percent={percentOfGoal} label={`${formatRetirementRate(combinedTotal)} of gross income${has401k ? ', including any employer match' : ''}`} />
+      <Meter percent={percentOfGoal} label={`${formatRetirementRate(combinedTotal)} of regular gross pay${has401k ? ', including any employer match' : ''}`} />
       <FactList>
         {has401k && (
           <>
@@ -252,7 +252,7 @@ const RetirementTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, section
     {
       label: 'Retirement savings rate',
       value: fullRateKnown ? formatRetirementRate(combinedTotal) : null,
-      caption: `Of gross income${noWorkplacePlan ? '' : ', including any employer match'}. The benchmark is ${RETIREMENT_GOAL_PERCENT}%.`,
+      caption: `Of regular gross pay${noWorkplacePlan ? '' : ', including any employer match'}. The benchmark is ${RETIREMENT_GOAL_PERCENT}%.`,
     },
     {
       label: 'Your monthly contributions',

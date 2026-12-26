@@ -17,7 +17,7 @@ import EmailCodeForm from './EmailCodeForm'
 const passkeyErrors = {
   CEREMONY_ABORTED: 'The passkey prompt was closed. Try again when you’re ready.',
   CHALLENGE_EXPIRED: 'The passkey prompt expired. Please try again.',
-  UNKNOWN_CREDENTIAL: 'Use a device or password manager that has your FundJoi passkey.',
+  UNKNOWN_CREDENTIAL: 'Use a device or password manager that has your Monjoy passkey.',
   USERNAME_HAS_INVALID_CHARACTERS: 'That username contains unsupported characters. Try a different username.',
   USERNAME_TAKEN: 'That username was just taken. Try again or choose another.',
   WEBAUTHN_UNSUPPORTED: 'This browser does not support passkeys. Try a recent version of Chrome, Safari, or Firefox.',
@@ -34,7 +34,7 @@ const googleErrors = {
 // only way back to the marketing page, so it stays in both states.
 const AuthScreen = ({ children }) => (
   <div className="journey-theme plan-type plan-readable plan-background flex min-h-dvh flex-col items-center justify-center px-5 py-12">
-    <Link href="/" aria-label="FundJoi home" className="mb-5 inline-flex items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-plan-action">
+    <Link href="/" aria-label="Monjoy home" className="mb-5 inline-flex items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-plan-action">
       <Image src="/assets/logo/Title.svg" alt="" width={96} height={96} className="brand-logo size-20" />
     </Link>
     {children}
@@ -108,7 +108,7 @@ export default function Login() {
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-canvas-muted">
             {isSignup
-              ? 'Your account gives you access to everything on FundJoi, for free.'
+              ? 'Your account gives you access to everything on Monjoy, for free.'
               : 'Sign in to pick up your Financial Flight Path where you left off.'}
           </p>
         </div>

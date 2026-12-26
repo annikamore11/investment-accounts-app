@@ -3,13 +3,13 @@
 import { useState } from 'react'
 import {
   getDebtMinPayments,
-  getGrossMonthlyIncome,
   getMoneyFlow,
   getPaychecksPerMonth,
 } from '@/utils/budgetMath'
 import { Panel } from './TopicPanels'
 import { PlanCardHeading } from './PlanUpdateActions'
 import { MoneyFlow, PeriodToggle } from './MoneyFlow'
+import { expenseLabel } from '@/utils/expenseCategories'
 import { getPayAfterTaxSetAside } from '@/utils/paycheckPlan'
 
 const PAY_FREQUENCY_LABELS = {
@@ -25,16 +25,6 @@ const PAY_FREQUENCY_LABELS = {
 // margins in globals.css hold at five), so the smaller, more variable tail
 // shares the neutral "rest" grey in the bar; the list below still names
 // and prices each one separately, so nothing is lost by grouping.
-const CATEGORIES = {
-  rent: { label: 'Housing', color: 'var(--color-chart-housing)', group: 'rent' },
-  transportation: { label: 'Transportation', color: 'var(--color-chart-transport)', group: 'transportation' },
-  food: { label: 'Food', color: 'var(--color-chart-food)', group: 'food' },
-  debt: { label: 'Debt minimums', color: 'var(--color-chart-debt)', group: 'debt' },
-  utilities: { label: 'Utilities & bills', color: 'var(--color-chart-rest)', group: 'rest' },
-  insurance: { label: 'Insurance', color: 'var(--color-chart-rest)', group: 'rest' },
-  other: { label: 'Other', color: 'var(--color-chart-rest)', group: 'rest' },
-}
-
 // Block order is fixed, so the bar reads the same way every month.
 const GROUP_ORDER = [
   { id: 'rent', label: 'Housing', color: 'var(--color-chart-housing)' },
@@ -43,6 +33,8 @@ const GROUP_ORDER = [
   { id: 'debt', label: 'Debt minimums', color: 'var(--color-chart-debt)' },
   { id: 'rest', label: 'Everything else', color: 'var(--color-chart-rest)' },
 ]
+
+const chartGroup = (key) => GROUP_ORDER.find(group => group.id === key) ?? GROUP_ORDER.at(-1)
 
 const money = (amount) => `$${Math.round(amount).toLocaleString()}`
 const share = (amount, total) => (total > 0 ? `${Math.round((amount / total) * 100)}%` : '—')
@@ -90,13 +82,13 @@ const buildSpending = (journeyData) => {
   const debtMinPayments = getDebtMinPayments(journeyData)
   const items = Object.entries(journeyData.expenseBreakdown || {})
     .filter(([, amount]) => Number(amount) > 0)
-    .map(([key, amount]) => ({
-      key,
-      label: CATEGORIES[key]?.label || key,
-      color: CATEGORIES[key]?.color || 'var(--color-chart-rest)',
-      group: CATEGORIES[key]?.group || 'rest',
-      amount: Number(amount),
-    }))
+    .map(([key, amount]) => {
+      const { id, color } = chartGroup(key)
+      return {
+        key, color, group: id, amount: Number(amount),
+        label: expenseLabel(key, journeyData.expenseCategoryLabels),
+      }
+    })
   // Someone who gave a single monthly figure rather than itemising has no
   // breakdown at all. Without this their spending is the debt minimums
   // alone — so a person spending $3,200 a month plus a $250 car payment
@@ -112,7 +104,7 @@ const buildSpending = (journeyData) => {
     })
   }
   if (debtMinPayments > 0) {
-    items.push({ key: 'debt', ...CATEGORIES.debt, amount: debtMinPayments })
+    items.push({ key: 'debt', group: 'debt', ...chartGroup('debt'), amount: debtMinPayments })
   }
 
   const blocks = GROUP_ORDER.map((group) => ({
@@ -127,7 +119,6 @@ const buildSpending = (journeyData) => {
     breakdownSum: items
       .filter((item) => item.key !== 'debt' && item.key !== 'stated')
       .reduce((sum, item) => sum + item.amount, 0),
-    debtMinPayments,
   }
 }
 
@@ -185,7 +176,7 @@ export const CashflowPanel = ({ journeyData, paycheckPlan }) => {
 }
 
 export const SpendingPanel = ({ journeyData }) => {
-  const { items, blocks, total, breakdownSum, debtMinPayments } = buildSpending(journeyData)
+  const { items, blocks, total, breakdownSum } = buildSpending(journeyData)
   const statedExpenses = Number(journeyData.monthlyExpenses) || 0
   const expensesAreItemised = journeyData.needsExpenseHelp === true
   // Off by more than a dollar is a real difference, not rounding.
@@ -215,7 +206,7 @@ export const SpendingPanel = ({ journeyData }) => {
               className="h-3 w-3 shrink-0 rounded-full"
               style={{ background: item.color }}
             />
-            <span className="min-w-0 flex-1 text-sm font-semibold text-canvas-text">{item.label}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere text-sm font-semibold text-canvas-text">{item.label}</span>
             <span className="flex shrink-0 items-center gap-2 text-sm tabular-nums">
               <span className="font-bold text-canvas-heading">{money(item.amount)}</span>
               <span className="w-9 text-right text-canvas-muted">{share(item.amount, total)}</span>
@@ -226,7 +217,7 @@ export const SpendingPanel = ({ journeyData }) => {
 
       {itemisationGap && (
         <p className="mt-4 border-t border-chrome-border pt-4 text-sm text-canvas-muted">
-          These categories add up to {money(breakdownSum - debtMinPayments)}, but the total you gave is{' '}
+          These categories add up to {money(breakdownSum)}, but the total you gave is{' '}
           {money(statedExpenses)} &mdash; your total is what the budget above uses.
         </p>
       )}
@@ -293,7 +284,6 @@ export const IncomePanel = ({ journeyData, paycheckPlan, onOpenPaycheckPlan }) =
   const takeHome = getPayAfterTaxSetAside(cashflow, paycheckPlan?.allocations)
   const includesEstimate = provisional && (withheld || !paycheckPlan || paycheckPlan.allocations.tax === Math.round(cashflow.tax * 100))
   const perMonth = getPaychecksPerMonth(journeyData)
-  const grossWithBonus = getGrossMonthlyIncome(journeyData)
   const [perPaycheck, setPerPaycheck] = useState(false)
 
   return (
@@ -363,7 +353,7 @@ export const IncomePanel = ({ journeyData, paycheckPlan, onOpenPaycheckPlan }) =
             <FactRow
               label="Annual bonus"
               value={money(Number(journeyData.annualBonusAmount) || 0)}
-              caption={`A windfall, so it's kept out of the monthly budget — it only lifts your pay before tax, to ${money(grossWithBonus)} a month`}
+              caption="Your monthly budget and retirement contributions use regular pay only."
             />
           )}
           <FactRow label={withheld ? 'Take-home over a year' : 'Annual pay after tax set-aside'} value={money(takeHome * 12)} />

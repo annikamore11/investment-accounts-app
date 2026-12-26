@@ -1,1 +1,1 @@
-export const THEME_COOKIE = 'fundjoi-theme'
+export const THEME_COOKIE = 'monjoy-theme'

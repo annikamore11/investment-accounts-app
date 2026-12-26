@@ -82,7 +82,7 @@ export default function GoalAccountSelection({ journeyData, updateJourneyData, n
               </p>
               <StepPrompt label="Would you like to move this money to Fidelity to invest it?" />
               <OptionGrid options={transferOptions} groupLabel="Move goal savings to Fidelity" selectedValue={moveToFidelity} onChange={setMoveToFidelity} />
-              <p className="mt-2 text-sm text-primary-700">FundJoi won’t transfer any money.</p>
+              <p className="mt-2 text-sm text-primary-700">Monjoy won’t transfer any money.</p>
             </div>
           ) : selected?.tip && <p className="mt-2 text-sm leading-relaxed text-primary-700">{selected.tip}</p>}
         </div>

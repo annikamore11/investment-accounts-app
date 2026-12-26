@@ -1,178 +1,173 @@
 'use client'
 
 import { useState } from 'react'
-import { House, Car, Utensils, ShieldPlus, Receipt, Film } from 'lucide-react'
+import { Check, Plus, X } from 'lucide-react'
 import StepPrompt from '@/components/ui/StepPrompt'
 import StepContainer from '@/components/ui/StepContainer'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
 import DollarInput from '@/components/ui/DollarInput'
 import useStepTransition from '@/hooks/useStepTransition'
+import { addExpenseCategory, expenseFields, expenseOptions } from '@/utils/expenseCategories'
 
-// Both entry modes share the same expense categories.
-const EXPENSE_CATEGORIES = [
-  { key: 'rent', icon: House, label: 'Rent/Mortgage', placeholder: 'e.g. 1500' },
-  { key: 'transportation', icon: Car, label: 'Transportation', placeholder: 'e.g. 300' },
-  { key: 'food', icon: Utensils, label: 'Food & Groceries', placeholder: 'e.g. 400' },
-  { key: 'insurance', icon: ShieldPlus, label: 'Insurance', placeholder: 'e.g. 150' },
-  { key: 'utilities', icon: Receipt, label: 'Utilities & Bills', placeholder: 'e.g. 200' },
-  { key: 'other', icon: Film, label: 'Everything Else', placeholder: 'e.g. 300' },
+const entryOptions = [
+  { value: false, label: 'Enter my total' },
+  { value: true, label: 'Add by category' },
 ]
 
-const ExpenseBreakdownGrid = ({ expenses, onChange }) => (
-  <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] auto-rows-fr gap-4">
-    {EXPENSE_CATEGORIES.map(({ key, icon: Icon, label, placeholder }) => (
-      <div
-        key={key}
-        className="min-w-0 bg-onboarding-field rounded-lg p-4 border-2 border-primary-300 hover:border-accent-green-500 transition-colors"
-      >
-        <div className="flex space-x-2 mb-2">
-          <Icon className="w-5 h-5 text-primary-700" />
-          <label htmlFor={`expense-${key}`} className="block font-semibold text-primary-900">{label}</label>
-        </div>
-        <DollarInput
-          id={`expense-${key}`}
-          value={expenses[key]}
-          onChange={(val) => onChange(key, val)}
-          placeholder={placeholder}
-          showCommas={false}
-          compact
-        />
-      </div>
-    ))}
-  </div>
-)
+const pill = 'inline-flex min-h-11 max-w-full items-center justify-center gap-1 rounded-2xl border py-2 text-[13px] font-medium sm:gap-1.5 sm:rounded-full sm:text-sm transition-colors hover:border-accent-green-600'
 
-const MonthlyExpensesEstimate = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
+function CategoryPicker({ options, setOptions, name, setName }) {
+  const adding = name !== null
+  const selected = options.filter(item => item.selected)
+  const normalized = (name ?? '').trim().replace(/\s+/g, ' ')
+  const duplicate = selected.some(item => item.label.toLowerCase() === normalized.toLowerCase())
+
+  const update = (key, fields) => {
+    setOptions(current => current.map(item => item.key === key ? { ...item, ...fields } : item))
+  }
+  const close = () => setName(null)
+
+  return (
+    <div>
+      {adding && (
+        <form
+          className="mb-3"
+          onSubmit={event => {
+            event.preventDefault()
+            if (!normalized || duplicate) return
+            setOptions(current => addExpenseCategory(current, normalized))
+            close()
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <input
+              autoFocus aria-label="Category name" placeholder="e.g. Gym membership" maxLength={40}
+              value={name} onChange={event => setName(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Escape') close() }}
+              className="min-h-11 min-w-0 flex-1 rounded-lg border border-primary-300 bg-onboarding-field px-3 text-base text-primary-900"
+              aria-invalid={duplicate}
+            />
+            <button type="submit" disabled={!normalized || duplicate} className="min-h-11 rounded-lg bg-accent-green-700 px-4 text-sm font-semibold text-white disabled:opacity-50">Add</button>
+            <button type="button" aria-label="Cancel new category" onClick={close} className="grid size-10 place-items-center text-primary-700">
+              <X className="size-5" aria-hidden="true" />
+            </button>
+          </div>
+          {duplicate && <p role="alert" className="mt-2 text-sm text-primary-700">That category is already selected.</p>}
+        </form>
+      )}
+
+      <div role="group" aria-label="Spending categories" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <button
+          type="button" aria-expanded={adding}
+          onClick={() => adding ? close() : setName('')}
+          className={`${pill} px-3 border-dashed border-accent-green-600 text-accent-green-700`}
+        >
+          <Plus aria-hidden="true" className="size-4" /> Add your own
+        </button>
+        {options.map(({ key, label, selected }) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => update(key, { selected: !selected })}
+            className={`${pill} px-3 aria-pressed:px-1 sm:px-5 sm:aria-pressed:px-2.5 border-primary-300 bg-onboarding-field text-primary-800 aria-pressed:border-accent-green-700 aria-pressed:bg-accent-green-700 aria-pressed:text-white`}
+          >
+            {selected && <Check className="size-3 shrink-0 sm:size-3.5" aria-hidden="true" />}
+            <span className="wrap-anywhere">{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {selected.length > 0 && (
+        <div className="mt-6">
+          <h3 className="text-base font-semibold text-primary-900">Monthly amounts</h3>
+          <div className="mt-2 divide-y divide-primary-300 border-t border-primary-300">
+            {selected.map(({ key, label, amount }) => (
+              <div key={key} className="flex items-center gap-2 py-2">
+                <label htmlFor={`expense-${key}`} className="min-w-0 flex-1 wrap-anywhere text-sm font-medium text-primary-900 sm:text-base">{label}</label>
+                <DollarInput
+                  id={`expense-${key}`} value={amount} compact className="w-[42%] max-w-44"
+                  onChange={value => update(key, { amount: value })}
+                />
+                <button
+                  type="button" aria-label={`Remove ${label}`} onClick={() => update(key, { selected: false })}
+                  className="grid size-10 shrink-0 place-items-center rounded-lg text-primary-600 hover:bg-primary-100"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function MonthlyExpensesEstimate({ journeyData, updateJourneyData, nextStep }) {
   const [needsHelp, setNeedsHelp] = useState(journeyData.needsExpenseHelp ?? null)
   const [monthlyExpenses, setMonthlyExpenses] = useState(journeyData.monthlyExpenses ?? '')
-  const [expenses, setExpenses] = useState({
-    rent: journeyData.expenseBreakdown?.rent || '',
-    transportation: journeyData.expenseBreakdown?.transportation || '',
-    food: journeyData.expenseBreakdown?.food || '',
-    insurance: journeyData.expenseBreakdown?.insurance || '',
-    utilities: journeyData.expenseBreakdown?.utilities || '',
-    other: journeyData.expenseBreakdown?.other || '',
-  })
-  // Someone who already knows their total can still optionally itemize it —
-  // purely additive (their stated total stays authoritative either way),
-  // captured for a more personalized plan later. Starts open if they
-  // already have breakdown data from a prior visit (e.g. they filled it in,
-  // then went back and switched to "I know my total").
-  const [showOptionalBreakdown, setShowOptionalBreakdown] = useState(
-    () => Object.values(journeyData.expenseBreakdown || {}).some(Boolean)
-  )
+  const [options, setOptions] = useState(() => expenseOptions(journeyData))
+  const [name, setName] = useState(null)
+  const [showOptionalBreakdown, setShowOptionalBreakdown] = useState(() => options.some(item => item.selected))
   const { isExiting, transitionTo } = useStepTransition()
-
-  const breakdownTotal = Object.values(expenses).reduce((sum, val) => sum + (parseFloat(val) || 0), 0)
-
-  const handleExpenseChange = (field, value) => {
-    setExpenses({ ...expenses, [field]: value })
-  }
-
-  const handleNext = () => {
-    const breakdownData = {}
-    Object.keys(expenses).forEach(key => {
-      const value = parseFloat(expenses[key]) || 0
-      if (value > 0) breakdownData[key] = value
-    })
-    updateJourneyData('expenseBreakdown', breakdownData)
-    // needsHelp === true: the breakdown IS the total. needsHelp === false:
-    // the typed total is authoritative even if they also itemized — a
-    // rough optional breakdown isn't held to matching it exactly.
-    updateJourneyData('monthlyExpenses', needsHelp === true ? breakdownTotal : Number(monthlyExpenses) || 0)
-    updateJourneyData('needsExpenseHelp', needsHelp)
-    transitionTo(nextStep)
-  }
-
-  const isComplete = needsHelp !== null && (
-    needsHelp === true
-      ? breakdownTotal > 0
-      : monthlyExpenses !== '' && Number(monthlyExpenses) >= 0
+  const showCategories = needsHelp === true || (needsHelp === false && showOptionalBreakdown)
+  const fields = expenseFields(options, needsHelp, monthlyExpenses)
+  const isComplete = needsHelp !== null && !(showCategories && name?.trim()) && (
+    needsHelp ? fields.monthlyExpenses > 0 : monthlyExpenses !== '' && Number(monthlyExpenses) >= 0
   )
-
-  const entryOptions = [
-    { value: false, label: 'Enter my total' },
-    { value: true, label: 'Add by category' }
-  ]
 
   return (
     <StepContainer title="Monthly spending" isExiting={isExiting}>
       <OptionGrid
-        options={entryOptions}
-        selectedValue={needsHelp}
-        onChange={setNeedsHelp}
-        groupLabel="How to enter monthly spending"
-        className="mb-6"
+        options={entryOptions} selectedValue={needsHelp} onChange={setNeedsHelp}
+        groupLabel="How to enter monthly spending" className="mb-6"
       />
 
       {needsHelp !== null && (
         <>
-          <StepPrompt label={needsHelp ? 'Monthly amounts' : 'Monthly total'} htmlFor={needsHelp ? undefined : 'monthly-total'}>
+          <StepPrompt label={needsHelp ? 'Choose your categories' : 'Monthly total'} htmlFor={needsHelp ? undefined : 'monthly-total'}>
             Estimates are fine. Include groceries, bills, transportation and other everyday spending.
             We’ll ask about credit cards, car loans and student loans next.
           </StepPrompt>
-          <p className="mb-3 text-sm text-primary-600">
+          <p className="mb-4 text-sm text-primary-600">
             Include rent or mortgage. Leave out other debt payments and payroll deductions.
           </p>
         </>
       )}
 
       {needsHelp === false && (
-        <div className="mb-8 animate-fadeIn">
-          <DollarInput
-            id="monthly-total"
-            value={monthlyExpenses}
-            onChange={setMonthlyExpenses}
-            placeholder="3500"
-          />
-
+        <div className="mb-4">
+          <DollarInput id="monthly-total" value={monthlyExpenses} onChange={setMonthlyExpenses} placeholder="3500" />
           <button
-            type="button"
-            aria-expanded={showOptionalBreakdown}
+            type="button" aria-expanded={showOptionalBreakdown}
             onClick={() => setShowOptionalBreakdown(!showOptionalBreakdown)}
-            className="mt-4 text-sm font-semibold text-accent-green-700 hover:text-accent-green-800 underline underline-offset-2"
+            className="mt-4 text-sm font-semibold text-accent-green-700 underline underline-offset-2 hover:text-accent-green-800"
           >
-            {showOptionalBreakdown
-              ? 'Hide categories'
-              : 'Add categories (optional)'}
+            {showOptionalBreakdown ? 'Hide categories' : 'Add categories (optional)'}
           </button>
-
-          {showOptionalBreakdown && (
-            <div className="mt-4 animate-fadeIn">
-              <ExpenseBreakdownGrid expenses={expenses} onChange={handleExpenseChange} />
-            </div>
-          )}
         </div>
       )}
 
-      {/* Expense Breakdown - Shows when needsHelp is true */}
-      {needsHelp === true && (
-        <div className="mb-8 animate-fadeIn">
-          <ExpenseBreakdownGrid expenses={expenses} onChange={handleExpenseChange} />
-
-          {/* Total */}
-          {breakdownTotal > 0 && (
-            <div className="bg-accent-green-50 rounded-xl p-4 sm:p-6 border-2 border-accent-green-600 animate-fadeIn">
-              <div className="text-center">
-                <p className="text-primary-700 mb-2">Estimated monthly total</p>
-                <p className="text-3xl sm:text-4xl font-bold text-accent-green-700">
-                  ${breakdownTotal.toLocaleString()}
-                </p>
-              </div>
-            </div>
-          )}
+      {showCategories && (
+        <CategoryPicker {...{ options, setOptions, name, setName }} />
+      )}
+      {needsHelp && options.some(item => item.selected) && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-accent-green-50 px-4 py-3 text-accent-green-800">
+          <span className="text-sm font-medium">Estimated monthly total</span>
+          <output className="text-2xl font-semibold tabular-nums">${fields.monthlyExpenses.toLocaleString('en-US')}</output>
         </div>
       )}
 
       <StepNavigation
-        onBack={prevStep}
-        onNext={handleNext}
+        onNext={() => {
+          updateJourneyData(fields)
+          transitionTo(nextStep)
+        }}
         canGoNext={isComplete}
         isExiting={isExiting}
       />
     </StepContainer>
   )
 }
-
-export default MonthlyExpensesEstimate

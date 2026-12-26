@@ -36,7 +36,7 @@ const SectionUnlockReveal = ({ sectionLabel, opened, chooseFocus, onDone }) => {
         onClick={onDone}
         className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 py-4 text-base font-bold text-primary-900 transition-colors hover:bg-amber-500 sm:px-6 sm:text-[17px]"
       >
-        See my starting FundJoi Score
+        See my starting Monjoy Score
         <ArrowRight className="size-[18px] shrink-0" strokeWidth={2.5} aria-hidden="true" />
       </button>
 

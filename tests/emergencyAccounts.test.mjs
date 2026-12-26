@@ -4,7 +4,7 @@ import { EMERGENCY_ACCOUNTS, emergencyAccount, emergencyAccountFields, emergency
 import { needsEmergencyAccount } from '@/utils/accountSetup'
 import { emergencyFundNeedsFidelityMove } from '@/utils/flightPlan'
 
-test('existing emergency accounts retain their type and do not trigger setup or a transfer', () => {
+test('recording an emergency account alone never requests a transfer', () => {
   for (const { value, label } of EMERGENCY_ACCOUNTS) {
     const answer = emergencyAccountFields({}, true, value, 4500)
     assert.equal(emergencyAccountLabel(answer.existingEmergencyFundType), label)
@@ -12,6 +12,31 @@ test('existing emergency accounts retain their type and do not trigger setup or 
     assert.equal(needsEmergencyAccount(answer), false)
     assert.equal(emergencyFundNeedsFidelityMove(answer), false)
   }
+})
+
+test('moving from checking or regular savings requires a choice and separate confirmation', () => {
+  for (const type of ['checking', 'traditional']) {
+    const requested = emergencyAccountFields({}, true, type, 5000, true)
+    assert.equal(emergencyFundNeedsFidelityMove(requested), true)
+    assert.equal(hasFidelityEmergencyFund(requested), false)
+    assert.equal(requested.existingEmergencyFundType, type)
+    assert.equal(requested.emergencyFundCurrentAmount, 5000)
+    const kept = emergencyAccountFields(requested, true, type, 5000, false)
+    assert.equal(emergencyFundNeedsFidelityMove(kept), false)
+    assert.equal(kept.moveToFidelity, false)
+    for (const changed of ['high-yield-savings', 'money-market', 'fidelity-sweep']) {
+      assert.equal(emergencyAccountFields(requested, true, changed, 5000, true).moveToFidelity, null)
+    }
+    assert.equal(emergencyAccountFields(requested, false, '', 5000, true).moveToFidelity, null)
+  }
+})
+
+test('a new saver can defer and later request the guide without claiming an open account', () => {
+  const later = emergencyAccountFields({}, false, '', 0, false)
+  assert.equal(needsEmergencyAccount(later), false)
+  const ready = emergencyAccountFields(later, false, '', 0, true)
+  assert.equal(needsEmergencyAccount(ready), true)
+  assert.equal(hasFidelityEmergencyFund(ready), false)
 })
 
 test('an insured sweep, a bank money market deposit and an investment fund stay distinct', () => {

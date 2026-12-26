@@ -34,6 +34,7 @@ export const INITIAL_JOURNEY_DATA = {
   needsExpenseHelp: null,
   monthlyExpenses: '',
   expenseBreakdown: {},
+  expenseCategoryLabels: {},
   payFrequency: '',
   // The two figures the rest of the app reads. Take-home drives the
   // budget (leftover, affordability); gross drives retirement, because a
@@ -69,9 +70,7 @@ export const INITIAL_JOURNEY_DATA = {
   netIncomeSelfEmployed: '',
   grossIncomeEntryMode: '',
   grossIncomeEntryAmount: '',
-  // A bonus is a windfall, not steady pay — deliberately kept out of
-  // monthlyIncome/the leftover calc (see getAnnualBonusMonthlyEquivalent in
-  // budgetMath.js) and surfaced instead as its own Flight Plan action.
+  // Track irregular income separately from regular pay and retirement contributions.
   hasBonusIncome: null,
   annualBonusAmount: '',
   hasDebt: null,

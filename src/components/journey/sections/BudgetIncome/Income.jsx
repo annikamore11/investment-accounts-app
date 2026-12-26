@@ -369,14 +369,10 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
         </div>
       )}
 
-      {/* A bonus is a windfall, not steady pay — kept out of the monthly
-          budget on purpose, and counted only toward gross, which is what
-          retirement percentages are set against. See getGrossMonthlyIncome
-          in budgetMath.js. */}
       {frequency && isPayAmount(amount) && (
         <div className="mb-8 animate-fadeIn">
           <StepPrompt label="Any bonuses or other irregular income?">
-            Include commissions and occasional extra pay. We count these toward annual income and leave them out of your monthly budget.
+            Include commissions and occasional extra pay here. Leave them out of the regular pay you entered above.
           </StepPrompt>
           <OptionGrid options={BONUS_OPTIONS} selectedValue={hasBonusIncome} onChange={setHasBonusIncome} groupLabel="Any bonuses or other irregular income?" />
 
@@ -397,6 +393,9 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
                   className="min-w-0 flex-1 rounded-lg border-2 border-primary-300 bg-onboarding-field p-2 text-xl font-bold focus:border-accent-green-600 focus:outline-none sm:text-2xl"
                 />
               </div>
+              <p className="mt-2 text-sm text-primary-700">
+                Only regular pay counts toward your monthly budget and retirement contributions.
+              </p>
             </div>
           )}
         </div>

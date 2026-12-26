@@ -7,6 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  annualGrossPay,
   getIncomeFigures,
   getMonthlyIncome,
   getGrossMonthlyIncome,
@@ -152,11 +153,16 @@ test('a Roth IRA only counts when they said they contribute to one', () => {
   assert.equal(getMoneyFlow(unanswered).iraMonthly, 0)
 })
 
-test('a bonus counts toward gross for contributions but not toward the monthly budget', () => {
-  const bonus = { ...salaryGiven, hasBonusIncome: true, annualBonusAmount: 12000 }
-  assert.equal(getMonthlyIncome(bonus), getMonthlyIncome(salaryGiven), 'a bonus must not inflate the budget')
-  assert.equal(getGrossMonthlyIncome(bonus), getGrossMonthlyIncome(salaryGiven) + 1000)
-  assert.equal(getLeftover(bonus), getLeftover(salaryGiven))
+test('a bonus raises annual income while regular pay and monthly cash flow stay the same', () => {
+  for (const income of [salaryGiven, takeHomeGiven]) {
+    const base = with401k(withRothIra(income, 5), 6)
+    const bonus = { ...base, hasBonusIncome: true, annualBonusAmount: 12000 }
+    assert.equal(annualGrossPay(bonus), annualGrossPay(base) + 12000)
+    assert.equal(getGrossMonthlyIncome(bonus), getGrossMonthlyIncome(base))
+    assert.equal(getMonthlyIncome(bonus), getMonthlyIncome(base))
+    assert.equal(getLeftover(bonus), getLeftover(base))
+    assert.deepEqual(getMoneyFlow(bonus), getMoneyFlow(base))
+  }
 })
 
 test('pay frequency converts a paycheck into a month', () => {

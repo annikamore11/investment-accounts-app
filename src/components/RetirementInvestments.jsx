@@ -98,7 +98,7 @@ export default function RetirementInvestments({ journeyData, onUpdate, onChangeV
           <button type="button" className={action} onClick={() => onChangeView('roth-investing')}>How to invest Roth IRA deposits</button>
         </Panel>
       )}
-      <p className="text-sm text-canvas-muted">These records are for your plan in FundJoi. Saving here won’t change investments or schedules at your provider.</p>
+      <p className="text-sm text-canvas-muted">These records are for your plan in Monjoy. Saving here won’t change investments or schedules at your provider.</p>
       {workplace && <Holdings account="workplace" {...{ journeyData, onUpdate }} />}
       {roth && <Holdings account="roth" {...{ journeyData, onUpdate }} />}
     </>

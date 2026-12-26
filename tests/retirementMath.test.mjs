@@ -15,7 +15,7 @@ import {
   getPlannedRetirementContributions,
   clearedEmployer401kFields,
 } from '@/utils/retirementMath'
-import { getFreeToInvest, getIncomeFigures } from '@/utils/budgetMath'
+import { getFreeToInvest, getIncomeFigures, getMoneyFlow } from '@/utils/budgetMath'
 
 const base = {
   employment: 'employed-company',
@@ -34,6 +34,20 @@ const base = {
   userContribution: 5,
   contributingRothIn401k: false,
 }
+
+test('401(k) conversions and employer match use regular pay even with a bonus', () => {
+  const data = {
+    ...base, incomeEntryAmount: 60000, grossMonthlyIncome: 5000, payFrequency: 'semimonthly',
+    hasBonusIncome: true, annualBonusAmount: 12000, companyMatch: 4,
+  }
+  assert.equal(getMonthlyDollarsForPercent(data, 5), 250)
+  assert.equal(getPercentForMonthlyDollars(data, 250), 5)
+  assert.equal(getPerPaycheckDollarsForPercent(data, 5), 125)
+  assert.equal(getPercentForPerPaycheckDollars(data, 125), 5)
+  const planned = getPlannedRetirementContributions(data, getMoneyFlow(data), {})
+  assert.equal(planned.payrollCents, 25000)
+  assert.equal(planned.matchCents, 20000)
+})
 
 test('the confirmed retirement rate replaces the recorded Roth amount and includes existing payroll and match', () => {
   const journey = { ...base, companyMatch: 4, retirementBalanceCents: 20000000 }

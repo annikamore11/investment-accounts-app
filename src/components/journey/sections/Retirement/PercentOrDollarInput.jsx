@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
-import { annualGrossPay, getPaychecksPerYear } from '@/utils/budgetMath'
+import { annualBasePay, getPaychecksPerYear } from '@/utils/budgetMath'
 import { Percent } from 'lucide-react'
 import { getPerPaycheckDollarsForPercent, getPercentForPerPaycheckDollars } from '@/utils/retirementMath'
 
@@ -28,7 +28,7 @@ const dollarToPercentText = (journeyData, dollarText) =>
 // tenth of a percent and back can turn an exact IRA limit into an overage.
 const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholderPercent, placeholderDollar, allowCents = false, paycheckCents }) => {
   const inputId = useId()
-  const grossPerCheck = allowCents ? annualGrossPay(journeyData) / getPaychecksPerYear(journeyData) : 0
+  const grossPerCheck = allowCents ? annualBasePay(journeyData) / getPaychecksPerYear(journeyData) : 0
   const toDollars = (percent) => allowCents && percent !== ''
     ? String(Math.round(grossPerCheck * Number(percent || 0) || 0) / 100)
     : percentToDollarText(journeyData, percent)
@@ -61,13 +61,13 @@ const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholder
         <label htmlFor={inputId} className="text-base font-semibold text-primary-900">
           {label}{' '}
           <span className="font-normal text-primary-500 text-sm">
-            ({mode === 'percent' ? '% of gross income' : 'per paycheck'})
+            ({mode === 'percent' ? '% of regular gross pay' : 'per paycheck'})
           </span>
         </label>
         <div className="flex rounded-lg border-2 border-primary-300 overflow-hidden shrink-0 text-sm font-semibold">
           <button
             type="button"
-            aria-label="Percent of gross income"
+            aria-label="Percent of regular gross pay"
             aria-pressed={mode === 'percent'}
             onClick={() => setMode('percent')}
             className={`px-3 py-1.5 transition-colors ${mode === 'percent' ? 'bg-accent-green-600 text-white' : 'bg-white text-primary-600 hover:bg-primary-50'}`}
@@ -123,7 +123,7 @@ const PercentOrDollarInput = ({ label, value, onChange, journeyData, placeholder
       )}
       {mode === 'dollar' && percentText !== '' && (
         <p className="text-sm text-primary-500 text-center mt-2">
-          ≈ {percentText}% of gross income
+          ≈ {percentText}% of regular gross pay
         </p>
       )}
     </div>

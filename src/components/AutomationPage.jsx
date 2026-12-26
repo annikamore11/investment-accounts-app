@@ -163,7 +163,7 @@ export default function AutomationPage({ journeyData, onUpdate, cashflow, confir
                   <option value="unsure">I’m not sure</option>
                 </select>
               </label>
-              <p className="mt-1 text-sm text-canvas-muted">This saves your answer in FundJoi. Your provider controls the schedule.</p>
+              <p className="mt-1 text-sm text-canvas-muted">This saves your answer in Monjoy. Your provider controls the schedule.</p>
               <button type="button" className={linkStyle} onClick={() => onGoToTopic('retirement', 'roth-investing')}>
                 {rothMethod === 'automatic' ? 'Review Roth IRA purchases' : 'How to invest Roth IRA deposits'}
               </button>

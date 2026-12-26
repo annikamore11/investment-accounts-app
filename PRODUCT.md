@@ -15,7 +15,7 @@ first time, usually with no prior framework for making them.
 
 ## Product Purpose
 
-FundJoi is a guided, step-by-step journey that takes a beginner from "I
+Monjoy is a guided, step-by-step journey that takes a beginner from "I
 should probably invest" to having an actual emergency fund, retirement
 plan, and brokerage account set up. Success is a completed, personalized
 plan the user has acted on — not just information consumed. The journey
@@ -34,11 +34,11 @@ than requiring a linked bank account.
 
 ## Operating Context
 
-- The landing page is public. A free account unlocks the full platform.
+- Monjoy opens directly into the app without a sign-in requirement. The public overview lives at `about.monjoy.com`.
 - Existing guest progress is imported at sign-in. If the account already
   has a journey, the app asks which copy to keep (`src/context/AuthContext.jsx`).
 - Returning users land on a dashboard-style home (`/`) showing per-section
-  completion and a resume CTA; the journey itself lives at `/journey`.
+  completion and a link to resume where they left off.
 - Convex handles passkey sign-in and stores progress by app user ID
   (`convex/journey.ts`, identity from `ctx.auth`, never a client-passed id).
 
@@ -64,7 +64,7 @@ than requiring a linked bank account.
 
 ## Brand Commitments
 
-- Product name: **FundJoi**. Logo: a sprout mark (`public/assets/logo/Sprout.svg`,
+- Product name: **Monjoy**. Logo: a sprout mark (`public/assets/logo/Sprout.svg`,
   `Sprout2.svg`) plus a wordmark (`Title.svg`).
 - Typefaces on hand: ClashGrotesk (Bold/Regular) and Gloock
   (`public/assets/fonts/`).
@@ -81,8 +81,7 @@ work must not fabricate any of that.
 2. Sequence matters — budget, then emergency fund, then retirement, then
    investing; don't let later steps outrun the foundation earlier steps
    establish.
-3. Every tool, guide, and personalized plan is free with a FundJoi account.
-   The public landing page makes that clear before signup.
+3. Visitors can start for free. An account lets them access their plan across devices.
 4. Adapt to the user's own answers rather than presenting a fixed script
    — irrelevant steps (e.g. 401(k) questions for the self-employed)
    should disappear, not be skippable filler.

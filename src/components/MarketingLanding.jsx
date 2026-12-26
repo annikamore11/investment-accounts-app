@@ -1,8 +1,6 @@
-'use client'
-
 import Link from 'next/link'
 import ScoreIntro from './ScoreIntro'
-import FlightBackdrop from './FlightBackdrop'
+import HeroBackdrop from './HeroBackdrop'
 import PlanCheckIn from './PlanCheckIn'
 
 const STEPS = [
@@ -20,19 +18,20 @@ const STEPS = [
   },
 ]
 
-export default function MarketingLanding({ onStart }) {
+export default function MarketingLanding({ appOrigin = '' }) {
+  const startHref = `${appOrigin}/?start=budget`
   return (
     <div className="journey-theme plan-type plan-readable bg-(--plan-ground) pt-20 sm:pt-24">
       <section className="@container relative isolate overflow-hidden text-white">
-        <FlightBackdrop />
-        <div className="mx-auto max-w-7xl px-6 pt-12 pb-[clamp(10rem,48cqw,15rem)] min-[1800px]:min-h-[30vw] @2xl:px-8 @2xl:py-[clamp(4rem,7vw,8rem)] lg:px-12">
+        <HeroBackdrop fullHeight />
+        <div className="mx-auto max-w-7xl px-6 py-12 @2xl:px-8 @2xl:py-[clamp(4rem,7vw,8rem)] lg:px-12">
           <div className="max-w-2xl @2xl:w-[54%]">
             <h1 className="leading-[1.04] tracking-[-0.045em]">
               <span className="block text-[clamp(2.5rem,5vw,4.5rem)] leading-[1.04] tracking-[-0.045em]">
                 Get Your <span className="font-display block font-normal tracking-[-0.025em] text-[#ffdc91] italic">Financial Score</span>
               </span>
             </h1>
-            <ScoreIntro onStart={onStart} />
+            <ScoreIntro href={startHref} />
           </div>
         </div>
       </section>
@@ -52,8 +51,8 @@ export default function MarketingLanding({ onStart }) {
           <PlanCheckIn collapsed />
         </div>
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2">
-          <button type="button" onClick={onStart} className="plan-action rounded-full">Start my budget</button>
-          <Link href="/login" className="inline-flex min-h-11 items-center text-sm font-medium text-plan-action hover:underline">Sign in to update your plan</Link>
+          <Link href={startHref} className="plan-action rounded-full">Get Started</Link>
+          <Link href={`${appOrigin}/login`} className="inline-flex min-h-11 items-center text-sm font-medium text-plan-action hover:underline">Sign in to update your plan</Link>
         </div>
       </section>
     </div>

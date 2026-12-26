@@ -167,7 +167,6 @@ const buildFullyFundEmergencyTier = (journeyData) => {
   const actions = []
   if (needsAccount) actions.push('Choose where to keep your emergency savings')
   if (!savedEnough && goal > 0) actions.push(`Save ${money(goal - current)} more toward your full emergency fund`)
-  // The one place an emergency-fund-to-Fidelity move is ever surfaced.
   if (needsMove) actions.push('Move your emergency fund to Fidelity')
 
   let callToAction
@@ -176,7 +175,7 @@ const buildFullyFundEmergencyTier = (journeyData) => {
   } else if (!savedEnough && goal > 0) {
     callToAction = `You have ${money(current)} of ${money(goal)} saved — add ${money(goal - current)} more to fully fund it.`
   } else if (needsMove) {
-    callToAction = `Your emergency fund is fully funded — move it to Fidelity to keep everything in one place.`
+    callToAction = 'You reached your goal. Review the Fidelity setup guide when you’re ready to move your savings.'
   }
 
   return {

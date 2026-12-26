@@ -2,7 +2,7 @@
 
 import { investmentTypes } from '@/utils/retirementInvestments'
 
-export const logExplanation = 'This is your personal log for planning. FundJoi won’t place trades, move money or change your account.'
+export const logExplanation = 'This is your personal log for planning. Monjoy won’t place trades, move money or change your account.'
 
 export const blankHolding = { type: '', name: '', percent: '' }
 

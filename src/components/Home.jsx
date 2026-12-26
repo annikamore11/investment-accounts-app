@@ -8,9 +8,9 @@ import { api } from '../../convex/_generated/api'
 import { useAuth } from '@/context/AuthContext'
 import { useChrome } from '@/context/ChromeContext'
 import { saveJourneyToDatabase, deleteJourneyFromDatabase } from '@/utils/JourneyStorage'
-import { getAccountSetupAction, hasRothIraAnswer, needsRetirementAccount, needsWorkplace401kSetup } from '@/utils/accountSetup'
+import { getAccountSetupAction, hasRothIraAnswer, needsEmergencyAccount, needsRetirementAccount, needsWorkplace401kSetup } from '@/utils/accountSetup'
 import { readGuestJourney, writeGuestJourney, clearGuestJourney } from '@/utils/guestJourney'
-import { getFlightPlan, TOPIC_LABELS } from '@/utils/flightPlan'
+import { emergencyFundNeedsFidelityMove, getFlightPlan, TOPIC_LABELS } from '@/utils/flightPlan'
 import { SECTION_CONFIGS, INITIAL_JOURNEY_DATA } from './journey/sections'
 import {
   KEYSTONE_SECTION_ID,
@@ -31,7 +31,6 @@ import SectionFlow from './SectionFlow'
 import SectionUnlockReveal from './SectionUnlockReveal'
 import { ProfileBar } from './user/AccountMenu'
 import NotificationsBell from './NotificationsBell'
-import MarketingLanding from './MarketingLanding'
 import SaveFailureNotice from './SaveFailureNotice'
 import GuestSaveBanner from './GuestSaveBanner'
 import FlightPlanDashboard from './FlightPlanDashboard'
@@ -55,23 +54,10 @@ const TOPIC_PAGES = {
 }
 
 
-// Who gets which door. An account is no longer the price of admission:
-// a signed-out visitor who taps in gets the same four sections running
-// against localStorage. Signing in later hands the whole
-// record over — see migrateGuestJourney in AuthContext.jsx.
 export default function Home() {
-  const { user, loading: authLoading, migrating, guestStarted, startGuestSession } = useAuth()
-  const [startBudget, setStartBudget] = useState(false)
-
+  const { user, loading: authLoading, migrating } = useAuth()
   if (authLoading || migrating) return <div className="min-h-screen" />
-  if (user) return <SignedInHome key={user.id} user={user} />
-  if (guestStarted) return <GuestHome startBudget={startBudget} />
-  return (
-    <MarketingLanding onStart={() => {
-      setStartBudget(true)
-      startGuestSession(INITIAL_JOURNEY_DATA)
-    }} />
-  )
+  return user ? <SignedInHome key={user.id} user={user} /> : <GuestHome />
 }
 
 // Convex-backed. The doc gate lives here rather than in AppHome so the
@@ -104,24 +90,18 @@ function SignedInHome({ user }) {
   )
 }
 
-// Only a fresh landing-page click goes straight to the budget questions.
-// Returning guests resume from the dashboard.
-function GuestHome({ startBudget }) {
+function GuestHome() {
   const [initial] = useState(() => readGuestJourney()?.data || INITIAL_JOURNEY_DATA)
 
   return (
     <AppHome
       user={null}
-      startBudget={startBudget}
       savedJourney={initial}
       // Both persist and reset answer with { success } on either path, so
       // AppHome has one shape to check rather than a boolean here and a
       // promise there.
       persist={(data) => ({ success: writeGuestJourney(data) })}
       reset={() => {
-        // Cleared and immediately re-seeded: wiping the key outright would
-        // read as "no guest session" on the next render and bounce them to
-        // the landing page, which isn't what Start Over means.
         clearGuestJourney()
         const success = writeGuestJourney(INITIAL_JOURNEY_DATA)
         return { success }
@@ -135,7 +115,7 @@ function dashboardValues(data) {
   return getDashboardValues(data, flow, getSectionState('retirement', data))
 }
 
-function AppHome({ user, savedJourney, persist, reset, startBudget = false }) {
+function AppHome({ user, savedJourney, persist, reset }) {
   const searchParams = useSearchParams()
   const { setHideFooter } = useChrome()
   // Reflect Flight Plan edits immediately while Convex saves them.
@@ -165,12 +145,28 @@ function AppHome({ user, savedJourney, persist, reset, startBudget = false }) {
     const topic = searchParams.get('topic')
     return topic && (TOPIC_PAGES[topic] || topic === 'automation' || topic === 'glossary') ? topic : null
   })
-  // Which section's questions are showing instead of the dashboard, if
-  // any. Onboarding is no longer a separate place you navigate to — a
-  // section and its page are the same destination in two states.
-  const [activeSection, setActiveSection] = useState(() =>
-    startBudget ? { id: KEYSTONE_SECTION_ID, startStep: 0 } : null
-  )
+  const saved = journeyDataOverride || { ...INITIAL_JOURNEY_DATA, ...savedJourney }
+  // Progress recorded before onboarding was split by section points at
+  // step positions that have moved. Rebuild it from the answers, which
+  // haven't. Done at read time so the view is right immediately; the
+  // next write persists it.
+  const journeyData = hasLegacyProgress(saved) ? { ...saved, ...rebuildProgressFromAnswers(saved) } : saved
+
+  const [activeSection, setActiveSection] = useState(() => {
+    if (activeTopic || searchParams.get('start') !== 'budget') return null
+    const budget = getSectionState(KEYSTONE_SECTION_ID, journeyData)
+    return budget.done ? null : { id: KEYSTONE_SECTION_ID, startStep: budget.resumeStep }
+  })
+
+  // Consume the landing page shortcut once so a refresh after leaving the
+  // questions returns to the dashboard.
+  useEffect(() => {
+    if (searchParams.get('start') !== 'budget') return
+    const url = new URL(window.location.href)
+    url.searchParams.delete('start')
+    window.history.replaceState(null, '', url)
+  }, [searchParams])
+
   const [topicView, setTopicView] = useState(null)
   // Set when a section finishes and there's something to celebrate.
   const [unlockReveal, setUnlockReveal] = useState(null)
@@ -202,16 +198,8 @@ function AppHome({ user, savedJourney, persist, reset, startBudget = false }) {
   // clobbered by a stale ref; updateJourneyData also writes it directly, so
   // a run of single-field calls in one tick still composes.
   useEffect(() => {
-    const base = journeyDataOverride || { ...INITIAL_JOURNEY_DATA, ...savedJourney }
-    latestJourneyData.current = hasLegacyProgress(base) ? { ...base, ...rebuildProgressFromAnswers(base) } : base
+    latestJourneyData.current = journeyData
   })
-
-  const saved = journeyDataOverride || { ...INITIAL_JOURNEY_DATA, ...savedJourney }
-  // Progress recorded before onboarding was split by section points at
-  // step positions that have moved. Rebuild it from the answers, which
-  // haven't. Done at read time so the view is right immediately; the
-  // next write persists it.
-  const journeyData = hasLegacyProgress(saved) ? { ...saved, ...rebuildProgressFromAnswers(saved) } : saved
 
   // Writes straight through (no debounce) — unlike the journey wizard's
   // continuous typing, a Flight Plan quick edit is one deliberate click, so
@@ -459,6 +447,17 @@ function AppHome({ user, savedJourney, persist, reset, startBudget = false }) {
       else handleGoToTopic(null)
       return
     }
+    // Return from the walkthrough to the original account for explicit confirmation.
+    if (sectionId === 'emergencyFund' && (!activeSection.reviewing || activeSection.stepName === 'What you have now')
+      && (needsEmergencyAccount(settled) || emergencyFundNeedsFidelityMove(settled))) {
+      handleGoToTopic('emergencyFund', 'account')
+      showGuide('fidelity-setup')
+      return
+    }
+    if (activeSection.reviewing) {
+      finishAnswerUpdate(sectionId)
+      return
+    }
     if (activeSection.replay === 'section') {
       handleGoToTopic(sectionId)
       return
@@ -540,7 +539,7 @@ function AppHome({ user, savedJourney, persist, reset, startBudget = false }) {
             </ProfileBar>
           ) : (
             <div className="plan-type @container relative z-30 mx-4 flex items-center justify-end gap-2 bg-transparent pt-4 pb-6 sm:mx-6">
-              <button type="button" aria-label="FundJoi home" onClick={() => handleGoToTopic(null)} className="mr-auto grid min-h-11 min-w-8 place-items-center md:hidden">
+              <button type="button" aria-label="Monjoy home" onClick={() => handleGoToTopic(null)} className="mr-auto grid min-h-11 min-w-8 place-items-center md:hidden">
                 <Image src="/assets/logo/Sprout2.svg" alt="" width={30} height={30} className="brand-logo" />
               </button>
               <GuestSaveBanner saved={setupStarted && !writeFailure} />
@@ -595,7 +594,7 @@ function AppHome({ user, savedJourney, persist, reset, startBudget = false }) {
                     onExit={() => activeSection.reviewing
                       ? returnToSectionCard(activeSection.id)
                       : handleGoToTopic(activeSection.replay === 'section' ? activeSection.id : null)}
-                    onFinish={activeSection.reviewing ? finishAnswerUpdate : handleSectionFinished}
+                    onFinish={handleSectionFinished}
                     onOpenGlossary={(termId) => handleGoToTopic('glossary', termId)}
                   />
                 )

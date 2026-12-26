@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import PlaneGlyph from './PlaneGlyph'
 
-const Footer = () => {
+const Footer = ({ appOrigin = '' }) => {
   // Content fades/slides up the first time the footer starts entering the
   // viewport — same threshold/rootMargin as the landing page's own Reveal,
   // so the footer reads as the last section in that same scroll-reveal
@@ -66,14 +66,14 @@ const Footer = () => {
       >
         <div className="grid md:grid-cols-3 gap-8">
           <div>
-            <h3 className="font-bold text-xl mb-4">FundJoi</h3>
+            <h3 className="font-bold text-xl mb-4">Monjoy</h3>
             <p className="text-canvas-muted">Guiding you through your financial future, one step at a time.</p>
           </div>
           <div>
             <h4 className="font-semibold mb-4">Quick Links</h4>
             <ul className="space-y-2 text-canvas-muted">
-              <li><Link href="/journey" className="hover:text-canvas-success">Start Journey</Link></li>
-              <li><Link href="/about" className="hover:text-canvas-success">About</Link></li>
+              <li><Link href={`${appOrigin}/?start=budget`} className="hover:text-canvas-success">Start Journey</Link></li>
+              <li><Link href={appOrigin ? '/' : '/about'} className="hover:text-canvas-success">About</Link></li>
               <li><Link href="/contact" className="hover:text-canvas-success">Contact</Link></li>
             </ul>
           </div>
@@ -100,7 +100,7 @@ const Footer = () => {
             isCopyrightVisible ? 'opacity-100' : 'opacity-0'
           }`}
         >
-          <p>&copy; {new Date().getFullYear()} FundJoi. All rights reserved.</p>
+          <p>&copy; {new Date().getFullYear()} Monjoy. All rights reserved.</p>
         </div>
       </div>
     </footer>

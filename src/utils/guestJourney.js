@@ -57,10 +57,3 @@ export function clearGuestJourney() {
     console.error('Could not clear guest journey from localStorage:', err)
   }
 }
-
-// Whether this device has a guest session at all — the record exists from
-// the moment someone taps into the app, before they've answered anything,
-// so that reloading the page doesn't drop them back onto the landing page.
-export function hasGuestSession() {
-  return readGuestJourney() !== null
-}

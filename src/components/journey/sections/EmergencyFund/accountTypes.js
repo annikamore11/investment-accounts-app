@@ -12,11 +12,11 @@ export const isVanguard = (institution) =>
 export const EMERGENCY_ACCOUNTS = [
   {
     value: 'checking', label: 'Checking account',
-    tip: 'Checking is convenient for bills but may pay little or no interest. A separate savings account can also help you avoid spending your emergency cash.',
+    tip: 'Checking makes bills easy to pay, but it often earns little or nothing. When emergency cash sits with spending money, it’s also easy to spend it by accident.',
   },
   {
     value: 'traditional', label: 'Regular savings',
-    tip: 'Look for the annual percentage yield (APY) on your statement. It tells you how much interest your savings would earn in a year if the rate stayed the same.',
+    tip: 'Regular savings keeps cash separate, but a low rate can cost you interest every year. Check the annual percentage yield (APY) on your statement.',
   },
   {
     value: 'high-yield-savings', label: 'High-yield savings',
@@ -28,7 +28,7 @@ export const EMERGENCY_ACCOUNTS = [
   },
   {
     value: 'money-market', label: 'Fidelity SPAXX',
-    tip: 'SPAXX invests in short-term securities. Its yield changes, and transfers to your bank can take time.',
+    tip: 'Fidelity’s SPAXX money market fund can earn more than a typical checking or savings account. Transfers back to your bank usually take 1–3 business days.',
     institution: FIDELITY,
   },
   {
@@ -61,7 +61,9 @@ export const emergencyAccountLabel = (type) => {
   return emergencyAccount(type)?.label
 }
 
-export function emergencyAccountFields(previous, hasAccount, type, balance) {
+export const offerFidelityMove = (type) => type === 'checking' || type === 'traditional'
+
+export function emergencyAccountFields(previous, hasAccount, type, balance, wantsGuide) {
   const fields = { hasEmergencyFund: hasAccount, emergencyFundCurrentAmount: Number(balance) }
   if (!hasAccount) {
     return {
@@ -69,17 +71,20 @@ export function emergencyAccountFields(previous, hasAccount, type, balance) {
       existingEmergencyFundType: '',
       existingEmergencyFundInstitution: '',
       moveToFidelity: null,
-      emergencyAccountSetupDeferred: previous.hasEmergencyFund === false && previous.emergencyAccountSetupDeferred === true,
+      emergencyAccountSetupDeferred: wantsGuide == null
+        ? previous.hasEmergencyFund === false && previous.emergencyAccountSetupDeferred === true
+        : !wantsGuide,
     }
   }
 
   const unchanged = previous.hasEmergencyFund === true && previous.existingEmergencyFundType === type
   const provider = emergencyAccount(type)?.institution
+  const previousChoice = unchanged ? previous.moveToFidelity ?? null : null
   return {
     ...fields,
     existingEmergencyFundType: type,
     existingEmergencyFundInstitution: provider || (unchanged ? previous.existingEmergencyFundInstitution || '' : ''),
     emergencyAccountSetupDeferred: false,
-    moveToFidelity: provider ? null : (previous.moveToFidelity ?? null),
+    moveToFidelity: offerFidelityMove(type) ? wantsGuide ?? previousChoice : null,
   }
 }

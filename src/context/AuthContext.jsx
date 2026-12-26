@@ -6,7 +6,7 @@ import { useConvex, useConvexAuth, useQuery } from 'convex/react'
 import { api } from '../../convex/_generated/api'
 import { loadJourneyFromDatabase, saveJourneyToDatabase } from '@/utils/JourneyStorage'
 import { KEYSTONE_SECTION_ID } from '@/utils/sectionFlow'
-import { readGuestJourney, writeGuestJourney, hasAnswers, hasGuestSession } from '@/utils/guestJourney'
+import { readGuestJourney, hasAnswers } from '@/utils/guestJourney'
 
 const AuthContext = createContext(null)
 
@@ -68,34 +68,10 @@ export const AuthProvider = ({ children }) => {
   const [migration, setMigration] = useState(null)
   const conflict = userId && migration?.userId === userId ? migration.conflict : null
   const migrating = Boolean(userId && (migration?.userId !== userId || conflict))
-  // Whether a signed-out visitor is working in the app rather than looking
-  // at the landing page. It lives here, not in Home, because the global
-  // Navbar needs the same answer: it hides itself over the app shell, and
-  // "the app shell is showing" no longer means "there's a user".
-  //
-  // Read lazily instead of in an effect, which is safe only because every
-  // consumer waits on `loading` first — true both server-side and on the
-  // first client render — so nothing reads this until after hydration.
-  const [guestStarted, setGuestStarted] = useState(
-    () => typeof window !== 'undefined' && hasGuestSession()
-  )
-
-  // Entering the app without an account. The record is written before the
-  // flag flips so a reload lands back in the app rather than on the
-  // landing page: on this device, the record's existence *is* the session.
-  const startGuestSession = (initialData) => {
-    writeGuestJourney(initialData)
-    setGuestStarted(true)
-  }
 
   const signOut = async () => {
     await convex.mutation(api.auth.revokeCurrentSession, {})
     await clearSession()
-    // Signing in consumed the guest record (see migrateGuestJourney), so
-    // without this the flag outlives the data it stood for and signing out
-    // would drop them into an empty guest session instead of the landing
-    // page.
-    setGuestStarted(hasGuestSession())
   }
 
   useEffect(() => {
@@ -136,8 +112,6 @@ export const AuthProvider = ({ children }) => {
         loading: isLoading || (isAuthenticated && currentUser === undefined),
         signOut,
         migrating,
-        guestStarted,
-        startGuestSession,
       }}
     >
       {children}

@@ -29,8 +29,8 @@ export const sendVerificationCode = internalMutation({
       options,
       from,
       to,
-      subject: "Your FundJoi verification code",
-      text: `Copy this code into the FundJoi sign-in page:\n\n${code}\n\nThe code expires in 10 minutes and works in the browser where you requested it. If you didn’t request this code, you can ignore this email.`,
+      subject: "Your Monjoy verification code",
+      text: `Copy this code into the Monjoy sign-in page:\n\n${code}\n\nThe code expires in 10 minutes and works in the browser where you requested it. If you didn’t request this code, you can ignore this email.`,
     });
   },
 });

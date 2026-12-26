@@ -1,172 +1,90 @@
 'use client'
 
 import { useState } from 'react'
-import WalkthroughStep, { walkthroughLink } from '@/components/ui/WalkthroughStep'
 import GlossaryTerm from '@/components/ui/GlossaryTerm'
+import WalkthroughStep, { walkthroughLink } from '@/components/ui/WalkthroughStep'
 import { emergencyFundNeedsFidelityMove } from '@/utils/flightPlan'
 
-const FIDELITY_OPEN_ACCOUNT_URL = 'https://www.fidelity.com/open-account/overview'
+const transfersUrl = 'https://www.fidelity.com/customer-service/money-movement'
 
-// Linking instructions differ by how the bank verifies accounts
-const BANK_LINK_STEPS = {
-  large: {
-    instructions: [
-      'Log in to Fidelity',
-      'Go to "Accounts & Trade" → "Transfers"',
-      'Click "Link a Bank Account"',
-      'Select your bank from the list (Chase, Bank of America, Wells Fargo, etc.)',
-      'Log in with your online banking credentials',
-      "Follow the verification instructions shown for your bank.",
-    ],
-  },
-  regional: {
-    instructions: [
-      'Log in to Fidelity',
-      'Go to "Accounts & Trade" → "Transfers"',
-      'Click "Link a Bank Account"',
-      'Try searching for your bank first',
-      'If not found, select "Manual Entry"',
-      'Enter your routing number (9 digits) and account number',
-      'Follow the verification instructions shown for your bank.',
-      'Return to confirm the deposit amounts',
-    ],
-  },
-  unknown: {
-    instructions: [
-      'Log in to Fidelity',
-      'Go to "Accounts & Trade" → "Transfers"',
-      'Click "Link a Bank Account"',
-      'Search for your bank by name',
-      'If found, log in with your online banking credentials',
-      'If not found, select "Manual Entry"',
-      'Enter routing and account numbers for verification',
-    ],
-  },
-}
-
-const buildSteps = ({ bankType, startingAmount, isMovingExisting }) => {
-  const isRegional = bankType === 'regional'
-  const bankLink = BANK_LINK_STEPS[bankType] || BANK_LINK_STEPS.unknown
+function buildSteps(data) {
+  const moving = emergencyFundNeedsFidelityMove(data)
+  const amount = Number(data.emergencyFundCurrentAmount) || 0
+  const bank = data.bankType === 'regional' ? 'bank or credit union' : 'bank'
 
   return [
-    // Only for someone moving an existing fund over — starting from scratch
-    // has no old account to empty out first.
-    ...(isMovingExisting
-      ? [{
-          label: 'Get Money Out',
-          title: 'Get Your Money Out of Your Current Account',
-          instructions: [
-            "If it's in a regular bank, savings, or high-yield savings account: you don't need to withdraw anything first — just link that bank below and transfer straight to Fidelity.",
-            "If it's invested in a money market fund or other brokerage account: log in to that account, sell or redeem the position (or move it to the account's cash/settlement balance), then initiate a transfer out to your linked bank account.",
-            'Wait for the funds to arrive in your bank account.',
-            'Once the money is sitting in your bank account, come back here and continue below.',
-          ],
-          trustNote: "Nothing needs to happen at Fidelity yet — this step is just about freeing up the cash at your current bank or brokerage so it's ready to move.",
-        }]
-      : []),
     {
-      label: 'Prepare',
-      title: "Gather what you’ll need",
-      listHeading: 'What to gather',
+      title: 'Check what your cash could earn',
       instructions: [
-        'Social Security Number (for identity verification)',
-        "Government-issued ID (driver's license or passport)",
-        bankType === 'large'
-          ? 'Your online banking login (to easily transfer funds between accounts)'
-          : isRegional
-            ? 'Bank routing and account numbers (likely needed)'
-            : 'Bank login OR routing/account numbers',
-        'Current address and contact info',
-        'Employment details (employer name and address)',
-        'Email and phone number',
+        moving
+          ? 'Find the annual percentage yield (APY) for your current account in your bank app or on your statement.'
+          : 'Check the annual percentage yield (APY) on a high-yield savings account for comparison.',
+        'Compare it with the current 7-day yield for SPAXX to see how much more your savings could earn.',
       ],
-      // Shown prominently on this step specifically, not as one bullet
-      // buried in a generic notes list — this is the first place someone
-      // sees "Social Security Number" on this page, and the trust question
-      // ("wait, is this app collecting that?") needs answering right there.
-      trustNote: "We don't collect or store any of this. It goes directly into Fidelity's own secure account-opening form — never through us. This list is just so you have everything ready before you start.",
-    },
-    {
-      label: 'Open Account',
-      title: 'Open a Fidelity account',
-      instructions: [
+      link: 'https://www.fidelity.com/page/manage-cash-rising-costs',
+      linkText: 'Check the current SPAXX yield at Fidelity',
+      note: (
         <>
-          Go to{' '}
-          <a
-            href={FIDELITY_OPEN_ACCOUNT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={walkthroughLink}
-          >
-            Fidelity.com
-          </a>{' '}
-          and click &quot;Open an Account&quot;
-        </>,
-        'Select "Brokerage Account"',
-        'Fill in your personal information',
-        <>Review the core position, which holds your uninvested cash. If Fidelity offers{' '}
           <span className="[&_button]:text-plan-action">
-            <GlossaryTerm term="SPAXX">Fidelity’s government money market fund has a variable yield and is not FDIC-insured.</GlossaryTerm>
-          </span>, compare it with your other cash options.
-        </>,
-        'Review and submit your application',
-      ],
+            <GlossaryTerm term="SPAXX">Fidelity Government Money Market Fund. Its 7-day yield shows what a week’s earnings would look like over a year at the same rate.</GlossaryTerm>
+          </span> can help your savings earn more. You can transfer available cash back to your bank in as little as one business day. Most transfers take 1–3 business days.
+        </>
+      ),
     },
     {
-      label: 'Link Bank',
+      title: 'Open a Fidelity brokerage account',
+      instructions: [
+        'Choose “Brokerage account” on Fidelity’s site. If you already have an individual brokerage account you want to use, sign in and skip the application.',
+        'Use the checklist below for a new application. Enter your personal details only on Fidelity’s site.',
+        'Look for the “core position.” This is where Fidelity automatically holds your cash. For SPAXX, look for “Fidelity Government Money Market Fund” and keep or select it if offered.',
+        'Review your choices and submit the application. If you’re unsure which option you have, check with Fidelity before moving money.',
+      ],
+      link: 'https://www.fidelity.com/open-account/overview',
+      linkText: 'Open an account at Fidelity',
+      checklist: ['Social Security number', 'Government-issued ID', 'Address, email and phone number', 'Employment details'],
+      note: 'When SPAXX is your core position, deposits go into the fund automatically. You don’t need to place a separate buy order.',
+    },
+    {
       title: 'Link your bank',
-      instructions: bankLink.instructions,
+      instructions: [
+        'Sign in to Fidelity and go to Accounts & Trade → Transfers. If your bank is already linked to this account, continue to the next step.',
+        `Choose “Link a bank” and search for your ${bank}.`,
+        data.bankType === 'large'
+          ? 'Follow the verification prompts. Have your routing and account numbers ready if prompted.'
+          : 'If your institution isn’t listed, look for manual entry and use your routing and account numbers.',
+        'Wait for confirmation that the link is active before starting a transfer.',
+      ],
+      link: transfersUrl,
+      linkText: 'Open Fidelity transfers',
+      note: moving ? 'You can transfer directly from your linked bank. You don’t need to withdraw cash or close your current account.' : null,
     },
     {
-      label: 'Transfer',
-      title: 'Transfer money when you’re ready',
+      title: 'Choose how much to transfer',
       instructions: [
-        ...(isRegional ? ['Wait until your bank link is verified'] : []),
-        'Once your bank is linked, go to "Transfers" in the top left corner',
-        'Select "Transfer to or from my bank"',
-        'Select your bank in the "From" box',
-        'Choose the Fidelity account for your emergency savings in the "To" box',
-        'Choose "One-time transfer" for now',
-        ...(startingAmount > 0 ? [
-          `Enter the amount you want to transfer. You recorded $${Number(startingAmount).toLocaleString()} as your starting savings.`,
-          'Review the transfer and submit it when you’re ready.',
-        ] : ['If you’re starting with $0, leave the account unfunded and return when you have money to set aside.']),
+        amount > 0
+          ? `You recorded $${amount.toLocaleString('en-US')} in savings. Leave enough at your bank for upcoming bills and emergencies that can’t wait.`
+          : 'You can leave the account empty for now. Follow these steps when you’re ready to add money.',
+        'Choose “Transfer to or from my bank.” Select your bank as the source and your Fidelity brokerage account as the destination.',
+        'Enter a one-time amount. Check the accounts, timing and amount before you submit.',
+        'Once the money arrives, check the cash position under Positions in your brokerage account. Look for SPAXX if that’s the option you chose.',
       ],
-    },
-    {
-      // A dedicated step, not a footnote on Transfer — seeing a real dollar
-      // amount leave your bank raises "wait, can I get this back?" clearly
-      // enough that it deserves its own answer, not a line easy to skim
-      // past on the way to the Next button.
-      label: 'Access Anytime',
-      title: 'Access your money when you need it',
-      instructions: [
-        'Go to "Transfers" in the top left corner — the same place you transferred money in',
-        'Select "Transfer to or from my bank"',
-        'Choose the Fidelity account for your emergency savings in the "From" box',
-        'Select your bank in the "To" box',
-        'Choose "One-time transfer" and enter however much you want back',
-        'Review Fidelity’s estimated delivery date before submitting',
-      ],
-      trustNote: "Check the cash available to withdraw before sending a transfer. A recent deposit may still be on hold.",
+      link: transfersUrl,
+      linkText: 'Open Fidelity transfers',
+      note: 'To send money back, check “Cash available to withdraw,” switch the two accounts and review the delivery date.',
     },
   ]
 }
 
 export default function FidelitySetupGuide({ journeyData, onDone }) {
   const [stepIndex, setStepIndex] = useState(0)
-  const [checkedItems, setCheckedItems] = useState({})
-  const steps = buildSteps({
-    bankType: journeyData.bankType || 'unknown',
-    startingAmount: journeyData.emergencyFundCurrentAmount || 0,
-    isMovingExisting: emergencyFundNeedsFidelityMove(journeyData),
-  })
+  const [checked, setChecked] = useState({})
+  const steps = buildSteps(journeyData)
   const step = steps[stepIndex]
   const isLast = stepIndex === steps.length - 1
 
   return (
     <div className="plan-type space-y-5">
-      <h1 className="text-3xl font-semibold tracking-tight text-canvas-heading md:text-4xl">Emergency savings walkthrough</h1>
+      <h1 className="text-3xl font-semibold tracking-tight text-canvas-heading md:text-4xl">Emergency savings at Fidelity</h1>
       <WalkthroughStep
         step={stepIndex}
         total={steps.length}
@@ -175,26 +93,22 @@ export default function FidelitySetupGuide({ journeyData, onDone }) {
         onNext={isLast ? onDone : () => setStepIndex(stepIndex + 1)}
         nextLabel={isLast ? 'Back to my emergency fund account' : 'Continue'}
       >
-        {step.listHeading ? (
-          <ul className="space-y-2">
-            {step.instructions.map((instruction) => (
-              <li key={instruction}>
-                <label className="flex min-h-10 items-center gap-3">
-                  <input type="checkbox" checked={Boolean(checkedItems[instruction])} onChange={(event) => setCheckedItems({ ...checkedItems, [instruction]: event.target.checked })} className="size-5 shrink-0 accent-plan-action" />
-                  <span>{instruction}</span>
-                </label>
-              </li>
+        <ol className="list-decimal space-y-2 pl-5">
+          {step.instructions.map(instruction => <li key={instruction}>{instruction}</li>)}
+        </ol>
+        {step.checklist && (
+          <details>
+            <summary className="cursor-pointer font-semibold">What to have ready</summary>
+            {step.checklist.map(item => (
+              <label key={item} className="flex min-h-11 items-center gap-3">
+                <input type="checkbox" checked={Boolean(checked[item])} onChange={event => setChecked({ ...checked, [item]: event.target.checked })} className="size-5 shrink-0 accent-plan-action" />
+                {item}
+              </label>
             ))}
-          </ul>
-        ) : (
-          <ol className="list-decimal space-y-2 pl-5">
-            {step.instructions.map((instruction, index) => <li key={index}>{instruction}</li>)}
-          </ol>
+          </details>
         )}
-        {step.trustNote && <p className="rounded-lg border border-chrome-border bg-chrome px-4 py-3 text-canvas-muted">{step.trustNote}</p>}
-        {step.label === 'Open Account' && (
-          <a className={walkthroughLink} href="https://www.fidelity.com/learning-center/investment-products/money-market-vs-savings-account" target="_blank" rel="noreferrer">Compare money market funds and savings accounts</a>
-        )}
+        {step.note && <p className="rounded-lg border border-chrome-border bg-chrome px-4 py-3 text-canvas-muted">{step.note}</p>}
+        <a className={walkthroughLink} href={step.link} target="_blank" rel="noopener noreferrer">{step.linkText}</a>
       </WalkthroughStep>
     </div>
   )

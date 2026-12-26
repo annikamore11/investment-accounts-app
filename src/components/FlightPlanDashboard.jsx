@@ -8,7 +8,7 @@ import { getGoalAccountType } from '@/utils/accountSetup'
 import { FOUNDATION_SECTIONS, getPlanFocus, needsInvestingApproach } from '@/utils/planFocus'
 import { hasFidelityEmergencyFund } from './journey/sections/EmergencyFund/accountTypes'
 import FinancialScore from './FinancialScore'
-import FlightBackdrop from './FlightBackdrop'
+import HeroBackdrop from './HeroBackdrop'
 import ScoreIntro from './ScoreIntro'
 import PlanCheckIn from './PlanCheckIn'
 import PlanFocusCard from './PlanFocusCard'
@@ -21,8 +21,8 @@ const DashboardHeader = ({ greeting }) => (
 
 const SetupHero = ({ section, onStart }) => (
   <section className="@container relative isolate mb-6 overflow-hidden rounded-2xl text-white">
-    <FlightBackdrop />
-    <div className="flex flex-col items-start justify-center px-6 pt-8 pb-[clamp(10rem,46cqw,14rem)] @2xl:min-h-[32cqw] @2xl:w-[56%] @2xl:px-9 @2xl:py-10">
+    <HeroBackdrop fullHeight />
+    <div className="flex flex-col items-start justify-center px-6 py-8 @2xl:w-2/3 @2xl:px-9 @2xl:py-10">
       <h2 className="text-balance text-3xl font-semibold leading-tight tracking-tight @2xl:text-4xl">
         Get Your Financial Score
       </h2>
@@ -149,7 +149,6 @@ const FlightPlanDashboard = ({
       {budgetReady ? (
         <>
           <FinancialScore
-            isGuest={isGuest}
             nextAction={recommendation?.assessment ? recommendation.action : undefined}
             progress={getFinancialProgress(journeyData, plan, sectionStates, { cashflow, retirementKnown })}
             values={getDashboardValues(journeyData, cashflow, sectionStates.find(({ id }) => id === 'retirement'))}

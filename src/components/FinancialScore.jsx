@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Circle } from 'lucide-react'
-import FlightBackdrop from './FlightBackdrop'
+import HeroBackdrop from './HeroBackdrop'
 import { formatCents } from '@/utils/paycheckPlan'
 import { formatRetirementRate } from '@/utils/retirementMath'
 
@@ -64,41 +64,26 @@ function ScoreRing({ progress }) {
   )
 }
 
-function DashboardHero({ children, isGuest }) {
-  return (
-    <div className="relative isolate overflow-hidden bg-[linear-gradient(112deg,#0b302a,#104b3a_60%,#196348)] px-5 pt-5 text-white @2xl:px-7 @2xl:pt-6">
-      {!isGuest && (
-        <svg aria-hidden="true" viewBox="0 0 420 220" preserveAspectRatio="none" className="pointer-events-none absolute right-0 top-0 -z-10 h-56 w-1/2 opacity-10 @2xl:opacity-20" fill="none" stroke="#abefbf">
-          {Array.from({ length: 18 }, (_, i) => (
-            <path key={i} d={`M ${i * 12} -20 C 250 25, 150 ${220 - i * 9}, 460 ${235 - i * 10}`} />
-          ))}
-        </svg>
-      )}
-      {children}
-    </div>
-  )
-}
-
-export default function FinancialScore({ progress, values, previous, isGuest, nextAction }) {
+export default function FinancialScore({ progress, values, previous, nextAction }) {
   const total = progress.checkpoints.length
   const next = nextAction ?? progress.checkpoints.find(({ reached }) => !reached)?.label
   const visible = metrics.filter(({ key }) => Number.isFinite(values?.[key]))
 
   return (
     <section aria-labelledby="financial-score-heading" className="@container mb-6 overflow-hidden rounded-2xl border border-chrome-border bg-chrome-panel shadow-sm">
-      <DashboardHero isGuest={isGuest}>
-        <div className={`flex items-center gap-4 @2xl:gap-7 ${isGuest ? 'relative isolate -mx-5 -mt-5 px-5 pt-5 pb-28 @2xl:-mx-7 @2xl:-mt-6 @2xl:min-h-[24cqw] @2xl:px-7 @2xl:py-6' : ''}`}>
-          {isGuest && <FlightBackdrop compact />}
+      <div className="relative isolate overflow-hidden px-5 pt-5 text-white @2xl:px-7 @2xl:pt-6">
+        <HeroBackdrop />
+        <div className="flex items-center gap-4 @2xl:gap-7">
           <ScoreRing progress={progress} />
           <div>
             <h2 id="financial-score-heading" className="text-xl font-semibold tracking-tight @2xl:text-2xl">
-              FundJoi Score
+              Monjoy Score
               <span className="sr-only"> {progress.score} out of 100</span>
             </h2>
             <p className="mt-1 text-xs text-white/80 @2xl:text-sm">{progress.reached} of {total} milestones reached</p>
           </div>
         </div>
-        <div className={`border-t border-white/20 ${isGuest ? '-mx-5 bg-[#042c25] px-5 @2xl:-mx-7 @2xl:px-7' : 'mt-4 @2xl:mt-5'}`}>
+        <div className="mt-4 border-t border-white/20 @2xl:mt-5">
           <details className="group/score">
             <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center justify-between gap-x-5 gap-y-1 py-3 text-xs [&::-webkit-details-marker]:hidden">
               <span className="font-medium">
@@ -124,7 +109,7 @@ export default function FinancialScore({ progress, values, previous, isGuest, ne
             </ul>
           </details>
         </div>
-      </DashboardHero>
+      </div>
       {visible.length > 0 && (
         <dl className="divide-y divide-chrome-border px-5 py-1 @2xl:grid @2xl:auto-cols-fr @2xl:grid-flow-col @2xl:divide-x @2xl:divide-y-0 @2xl:px-1 @2xl:py-5">
           {visible.map((metric) => (

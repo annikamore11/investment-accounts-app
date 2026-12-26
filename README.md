@@ -1,4 +1,4 @@
-# FundJoi
+# Monjoy
 
 A guided, step-by-step journey that takes a beginner from "I should probably invest" to having an emergency fund, a retirement plan and a brokerage account actually set up.
 
@@ -20,7 +20,15 @@ npx convex dev   # first run: log in, create/link a Convex project, prints NEXT_
 npm run dev
 ```
 
-Open <http://localhost:3000> for the public landing page. A free account unlocks the full platform. Sign in with Google or request an email verification code. Any progress previously saved as a guest moves to Convex at sign-in. If the account already has progress, the app asks which copy to keep.
+Open <http://localhost:3000> to start a plan without signing in. Preview the public landing page at <http://localhost:3000/about>. Sign in with Google or request an email verification code. Any progress previously saved as a guest moves to Convex at sign-in. If the account already has progress, the app asks which copy to keep.
+
+## App and marketing domains
+
+Connect both `monjoy.com` and `about.monjoy.com` to the same Vercel project and deployment. Use the DNS records shown for each domain in Vercel. The main domain opens the app. The About subdomain serves the landing page and sends sign-in and budget actions back to the main domain. Local and preview builds keep both pages on the same host.
+
+Guest answers are stored in the browser for the app origin. Sign in on the original host before switching domains to carry a saved guest plan over through the same Convex deployment.
+
+## Sign-in
 
 For email sign-in, set `RESEND_API_KEY` and `SENDER_EMAIL` on the Convex deployment. The sender must be on a domain verified in Resend. Users copy the one-time code into the same browser where they requested it. It expires after 10 minutes.
 

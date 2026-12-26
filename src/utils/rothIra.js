@@ -1,4 +1,4 @@
-import { annualGrossPay, getPaychecksPerYear } from '@/utils/budgetMath'
+import { annualBasePay, annualGrossPay, getPaychecksPerYear } from '@/utils/budgetMath'
 
 // IRS Notices 2025-67 and 2026-66. Both years share the IRA and catch-up amounts.
 // https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-ira-contribution-limits
@@ -14,7 +14,7 @@ export const IRA_YEAR = new Date().getFullYear() >= 2027 ? 2027 : 2026
 export function projectedRothCents(data, percent, paycheckCents) {
   if (paycheckCents != null) return paycheckCents * getPaychecksPerYear(data)
   if (percent === '' || !Number.isFinite(Number(percent))) return null
-  return Math.round(annualGrossPay(data) * Number(percent))
+  return Math.round(annualBasePay(data) * Number(percent))
 }
 
 export function rothLimits(data, amountCents, year = IRA_YEAR) {

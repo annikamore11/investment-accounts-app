@@ -42,7 +42,7 @@ export default function FidelityTransfers() {
           </div>
           <p className="text-sm leading-relaxed text-canvas-text">
             {toBank
-              ? 'Check “Cash available to withdraw” in Fidelity first. Recent deposits may still be on hold, and your bank may need time to process the transfer.'
+              ? 'Check “Cash available to withdraw” in Fidelity first. Transfers to your bank usually take 1–3 business days.'
               : 'Use the Fidelity account where you keep emergency cash. If your bank isn’t listed, choose “Link a bank” on the Transfers page and complete verification first.'}
           </p>
         </div>
@@ -61,7 +61,7 @@ export default function FidelityTransfers() {
         </div>
       </section>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <p className="text-sm text-canvas-muted">Once the money arrives, update your balance in FundJoi.</p>
+        <p className="text-sm text-canvas-muted">Once the money arrives, update your balance in Monjoy.</p>
         <PlanUpdateButton step="Your goal" />
       </div>
     </div>

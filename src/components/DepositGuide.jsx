@@ -118,7 +118,7 @@ export default function DepositGuide({ journeyData, confirmedPlan, onEdit, choic
           </DepositStep>
         </ol>
       )}
-      <p className="mt-4 border-t border-chrome-border pt-4 text-sm text-canvas-muted">This example updates with your contribution and {choices ? 'choices' : 'holdings'}. FundJoi doesn’t place orders or move money.</p>
+      <p className="mt-4 border-t border-chrome-border pt-4 text-sm text-canvas-muted">This example updates with your contribution and {choices ? 'choices' : 'holdings'}. Monjoy doesn’t place orders or move money.</p>
     </>
   )
   return embedded ? content : <Panel title={title}>{content}</Panel>

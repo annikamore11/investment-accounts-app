@@ -79,7 +79,7 @@ export default function Workplace401kWalkthrough({ journeyData, onEdit, onOpenIn
         <ol className="list-decimal space-y-2 pl-5">
           <li>In the portal or on the form, enter the contribution you can afford. {company > 0 && `Based on your answers, ${formatRetirementRate(fullMatchContribution)} of your pay earns the full employer match. `}Choose Roth or traditional from the options available.</li>
           <li>See where your contributions will be invested. Compare the plan’s default investment and other options, such as a target-date fund if offered. Review the investments and fees before you choose.</li>
-          <li>Submit your election. Once the deduction appears on your pay stub, update your actual contribution in FundJoi.</li>
+          <li>Submit your election. Once the deduction appears on your pay stub, update your actual contribution in Monjoy.</li>
         </ol>
       )}
     </WalkthroughStep>

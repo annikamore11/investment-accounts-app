@@ -18,12 +18,23 @@ test('the full-year comparison uses exact paycheck amounts, including cents', ()
   }
 })
 
-test('percent projections use original annual pay and bonus before rounding', () => {
+test('percent projections use exact regular salary or paychecks, excluding bonuses', () => {
   const data = { ...income, incomeEntryMode: 'salary', incomeEntryBasis: 'gross', incomeEntryAmount: 89999, hasBonusIncome: true, annualBonusAmount: 10001 }
-  assert.equal(projectedRothCents(data, '7.5', null), 750000)
+  assert.equal(projectedRothCents(data, '7.5', null), 674993)
   assert.equal(projectedRothCents(data, '', null), null)
   assert.equal(projectedRothCents(data, '.', null), null)
-  assert.equal(annualGrossPay({ ...data, incomeEntryMode: 'paycheck', incomeEntryAmount: 6000, payFrequency: 'biweekly' }), 166001)
+  const paycheck = { ...data, incomeEntryMode: 'paycheck', incomeEntryAmount: 6000, payFrequency: 'biweekly' }
+  assert.equal(projectedRothCents(paycheck, 4, null), 624000)
+  assert.equal(annualGrossPay(paycheck), 166001)
+})
+
+test('a bonus can trigger the income prompt without changing a fixed Roth contribution or its rate', () => {
+  const base = { ...income, grossMonthlyIncome: 12000, rothIraPerPaycheckCents: 60000 }
+  const bonus = { ...base, hasBonusIncome: true, annualBonusAmount: 12000 }
+  assert.equal(rothLimits(base, null, 2026).checkIncome, false)
+  assert.equal(rothLimits(bonus, null, 2026).checkIncome, true)
+  assert.equal(getRothRate(bonus), 5)
+  assert.equal(projectedRothCents(bonus, null, bonus.rothIraPerPaycheckCents), 720000)
 })
 
 test('46+ alone does not imply eligibility for the catch-up amount', () => {

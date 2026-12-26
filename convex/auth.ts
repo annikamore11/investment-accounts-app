@@ -40,7 +40,7 @@ export const {
   usernameComponent: components.authUsername,
   rpId: env.PASSKEY_RP_ID ?? "localhost",
   origin: passkeyOrigins,
-  rpName: "FundJoi",
+  rpName: "Monjoy",
 }).attachUserCallbacks({ createUser: internal.users.createUser });
 
 export const { startSignInWithGoogle, completeSignInWithGoogle } = setupGoogle(auth, {
@@ -56,7 +56,7 @@ const emailAuth: EmailAuth = setupEmailMagicLink(auth, {
     kind: "resend",
     sendEmail: internal.authEmails.sendVerificationCode,
     apiKey: env.RESEND_API_KEY ?? "",
-    from: env.SENDER_EMAIL ? `FundJoi <${env.SENDER_EMAIL}>` : "",
+    from: env.SENDER_EMAIL ? `Monjoy <${env.SENDER_EMAIL}>` : "",
   },
   url: new URL("/login", env.SITE_URL ?? passkeyOrigins[0]).href,
 }).attachUserCallbacks({ createUser: internal.users.createUser });
