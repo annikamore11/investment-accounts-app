@@ -46,7 +46,7 @@ function AccountGuide({ title, ready, provider, onReview, source, steps, childre
   )
 }
 
-export default function AutomationPage({ journeyData, onUpdate, cashflow, confirmedPlan: saved, pendingAccountSetup, onGoToTopic, onOpenBudget }) {
+export default function AutomationPage({ journeyData, onUpdate, cashflow, confirmedPlan: saved, pendingAccountSetup, onGoToTopic, onOpenBudget, onOpenSchedule }) {
   const heading = useRef(null)
   useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
 
@@ -66,7 +66,7 @@ export default function AutomationPage({ journeyData, onUpdate, cashflow, confir
             : needsReview ? 'Your numbers have changed. Confirm your updated Paycheck Plan to see your transfer schedule.'
               : 'Confirm your Paycheck Plan to see how much to transfer and when.'}
           label={onOpenBudget ? 'Start Budget & Income' : 'Open Paycheck Plan'}
-          onClick={onOpenBudget ?? (() => onGoToTopic('budget', 'paycheck-plan'))}
+          onClick={onOpenBudget ?? (() => onGoToTopic('actions', 'paycheck'))}
         />
       </div>
     )
@@ -109,8 +109,8 @@ export default function AutomationPage({ journeyData, onUpdate, cashflow, confir
         )}
         {!transfers && <p className="text-sm text-canvas-muted">Your plan has $0 going to additional goals.</p>}
         <div className="flex flex-wrap gap-3">
-          <a href="#automation-accounts" className="plan-action w-full sm:w-auto">Review account setup <ArrowRight className="size-5" aria-hidden="true" /></a>
-          <button type="button" className={linkStyle} onClick={() => onGoToTopic('budget', 'paycheck-plan')}>
+          <button type="button" className="plan-action w-full sm:w-auto" onClick={onOpenSchedule}>Walk me through automation <ArrowRight className="size-5" aria-hidden="true" /></button>
+          <button type="button" className={linkStyle} onClick={() => onGoToTopic('actions', 'paycheck')}>
             Review Paycheck Plan <ArrowRight className="size-4" aria-hidden="true" />
           </button>
           {hasGoalTransfer && (

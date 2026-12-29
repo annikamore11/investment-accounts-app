@@ -12,7 +12,6 @@ import { useAuth } from '@/context/AuthContext'
 import { useChrome } from '@/context/ChromeContext'
 import { useTheme } from '@/context/ThemeContext'
 import { deleteJourneyFromDatabase } from '@/utils/JourneyStorage'
-import { getPaycheckPlanState } from '@/utils/paycheckPlan'
 import { getAllSectionStates } from '@/utils/sectionFlow'
 import AppSidebar, { useSidebarPin } from '../AppSidebar'
 import { ProfileBar } from './AccountMenu'
@@ -60,7 +59,7 @@ export default function AccountSettings() {
         isOpen={isOpen}
         onToggle={toggle}
         sectionStates={sectionStates}
-        automationUnlocked={!!getPaycheckPlanState(doc?.journeyData ?? {}, sectionStates).confirmedPlan}
+        settingsOnly={!doc?.journeyData?.planFocus?.kind || sectionStates.some(section => !section.done)}
         onGoToTopic={goToTopic}
         onDashboardClick={() => router.push('/')}
       />

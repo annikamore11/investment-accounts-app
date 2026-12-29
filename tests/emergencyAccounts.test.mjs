@@ -60,7 +60,7 @@ test('legacy answers do not silently become SPAXX and unchanged provider details
 test('starting from zero clears the old account without losing a later decision to defer', () => {
   const existing = emergencyAccountFields({}, true, 'money-market', 300)
   const fresh = emergencyAccountFields(existing, false, 'money-market', 0)
-  assert.equal(needsEmergencyAccount(fresh), true)
+  assert.equal(needsEmergencyAccount(fresh), false)
   assert.equal(fresh.existingEmergencyFundType, '')
   assert.equal(fresh.existingEmergencyFundInstitution, '')
   assert.equal(fresh.emergencyFundCurrentAmount, 0)

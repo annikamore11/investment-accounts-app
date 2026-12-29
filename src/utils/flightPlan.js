@@ -3,14 +3,14 @@
 // one tier it actually belongs to, instead of being asked about again in
 // every section that happens to touch the same account.
 
-import { UNKNOWN_PROVIDER } from '@/components/journey/sections/Retirement/providers'
 import { hasFidelityEmergencyFund, isFidelity } from '@/components/journey/sections/EmergencyFund/accountTypes'
 import { needsEmergencyAccount } from '@/utils/accountSetup'
 import { rothLimits } from '@/utils/rothIra'
-import { getLeftover } from '@/utils/budgetMath'
+import { getBonusFigures, getLeftover } from '@/utils/budgetMath'
 import {
   getContributionSummary,
   getCombinedSavingsRate,
+  formatMatchTarget,
   formatRetirementRate,
   getAdditionalSavingsItem,
   getSetupOptions,
@@ -58,10 +58,10 @@ export const emergencyFundNeedsFidelityMove = (journeyData) =>
   journeyData.hasEmergencyFund === true && journeyData.moveToFidelity === true
   && !hasFidelityEmergencyFund(journeyData)
 
+// Preserve older transfer requests separately from opening a new Roth IRA.
 export const rothIraNeedsFidelityMove = (journeyData) => {
   if (journeyData.contributesToOtherRetirementAccount !== true) return false
   if (journeyData.moveRothIraToFidelity !== true) return false
-  if (!journeyData.rothIraInstitution || journeyData.rothIraInstitution === UNKNOWN_PROVIDER) return false
   return !isFidelity(journeyData.rothIraInstitution)
 }
 
@@ -112,11 +112,11 @@ const buildStarterCushionTier = (journeyData) => {
 const build401kMatchTier = (journeyData) => {
   if (journeyData.hasEmployer401k !== true) return null
 
-  const { user, company, matchKnown, fullMatchContribution, missingMatch } = getContributionSummary(journeyData)
+  const { user, company, matchKnown, needsMatchPay, fullMatchContribution, missingMatch } = getContributionSummary(journeyData)
   const { showRoth401kSetup } = getSetupOptions(journeyData)
 
   const actions = []
-  if (missingMatch) actions.push(`Review contributing ${formatRetirementRate(fullMatchContribution)} to receive the full match`)
+  if (missingMatch) actions.push(`Review contributing ${formatMatchTarget(fullMatchContribution)} to receive the full match`)
   // Tax treatment, not a blocker on capturing the match itself — doesn't
   // gate this tier's `complete`, just rides along as a related action.
   if (showRoth401kSetup) actions.push('Turn on Roth contributions in your 401(k)')
@@ -124,14 +124,15 @@ const build401kMatchTier = (journeyData) => {
   return {
     id: 'capture-401k-match',
     title: matchKnown ? 'Capture the full 401(k) match' : 'Find your employer match',
-    subtitle: !matchKnown ? 'Check your benefits portal or ask HR'
+    subtitle: needsMatchPay ? 'Add regular pay in Budget & Income to calculate your match'
+      : !matchKnown ? 'Check your benefits portal or ask HR'
       : company === 0 ? 'No current employer match recorded'
-        : missingMatch ? `You contribute ${formatRetirementRate(user)}. The full match requires ${formatRetirementRate(fullMatchContribution)}.`
+        : missingMatch ? `You contribute ${formatRetirementRate(user)}. The full match requires ${formatMatchTarget(fullMatchContribution)}.`
           : `Full employer match of ${formatRetirementRate(company)}`,
     complete: matchKnown && !missingMatch,
     actions,
     callToAction: missingMatch
-      ? `Consider contributing ${formatRetirementRate(fullMatchContribution)} to receive the full ${formatRetirementRate(company)} employer match if it fits your budget.`
+      ? `Consider contributing ${formatMatchTarget(fullMatchContribution)} to receive the full ${formatRetirementRate(company)} employer match if it fits your budget.`
       : undefined,
   }
 }
@@ -233,7 +234,7 @@ const buildBoostTo15Tier = (journeyData) => {
     subtitle: 'Across your retirement accounts',
     complete: !belowGoal,
     actions: item ? [item.detail] : [],
-    callToAction: item ? `You're saving ${combinedTotal}% for retirement, aiming for 15% combined. ${item.detail}` : undefined,
+    callToAction: item ? `You're saving ${formatRetirementRate(combinedTotal)} for retirement, aiming for 15% combined. ${item.detail}` : undefined,
   }
 }
 
@@ -277,7 +278,7 @@ const TIER_BUILDERS = [
 // never drifts out of sync with the tiers above it.
 const getBonusRecommendation = (journeyData, targetTier) => {
   if (journeyData.hasBonusIncome !== true) return null
-  const amount = Number(journeyData.annualBonusAmount) || 0
+  const amount = getBonusFigures(journeyData).net
   if (amount <= 0) return null
 
   if (!targetTier) return null

@@ -9,11 +9,11 @@ const CHECK_INS = [
     action: 'Update work details',
   },
   {
-    title: 'Got a bonus?',
+    title: 'Got a bonus or commission?',
     description: 'See which step on your Flight Path could use the extra money.',
     Icon: Gift,
     step: 'Income',
-    action: 'Update pay and bonus',
+    action: 'Update pay, bonus, or commission',
   },
   {
     title: 'Monthly bills changed?',

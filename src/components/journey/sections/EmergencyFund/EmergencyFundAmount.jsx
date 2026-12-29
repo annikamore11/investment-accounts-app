@@ -6,6 +6,7 @@ import StepPrompt from '@/components/ui/StepPrompt'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
 import useStepTransition from '@/hooks/useStepTransition'
+import SavingsComparison from '@/components/SavingsComparison'
 import EmergencyBalance from './EmergencyBalance'
 import { EMERGENCY_ACCOUNTS, emergencyAccount, emergencyAccountFields, offerFidelityMove } from './accountTypes'
 
@@ -14,54 +15,26 @@ const accountOptions = [
   { value: false, label: 'Not yet' },
 ]
 
-const dollars = (amount) => amount.toLocaleString('en-US', {
-  style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
-})
-
-function FidelityChoice({ account, balance, choice, onChange }) {
-  const amount = Number(balance) || 1000
-  const checking = account?.value === 'checking'
-  const lowRate = checking ? 0 : 0.001
-  const question = account
-    ? 'Would you like to move your emergency savings to Fidelity?'
-    : 'Would you like help opening a Fidelity account?'
+function FidelityChoice({ account, choice, onChange }) {
+  const question = 'Would you like to move your emergency savings to Fidelity?'
 
   return (
     <div className="mt-6 animate-fadeIn">
-      {account && (
-        <div className="mb-5 rounded-xl border border-primary-300 bg-onboarding-field p-4 text-sm text-primary-700">
-          <h3 className="text-base font-semibold text-primary-900">
-            {checking ? 'What keeping it in checking can cost you' : 'How much does your rate matter?'}
-          </h3>
-          <p className="mt-1 leading-relaxed">{account.tip}</p>
-          <p className="mt-4 font-semibold text-primary-900">One year on {dollars(amount)}</p>
-          <div className="my-2 grid grid-cols-2 divide-x divide-primary-300 tabular-nums">
-            <div>
-              At {lowRate * 100}%
-              <span className="block text-xl font-semibold text-primary-900">{dollars(amount * lowRate)}</span>
-            </div>
-            <div className="pl-4">
-              At 3%
-              <span className="block text-xl font-semibold text-accent-green-700">{dollars(amount * 0.03)}</span>
-            </div>
-          </div>
-          <p className="text-xs text-primary-600">Example only, using fixed rates and a steady balance. Check current rates before moving money.</p>
-        </div>
-      )}
+      <p className="text-sm text-primary-700">{account.tip}</p>
       <StepPrompt label={question} />
       <p className="mb-3 text-sm leading-relaxed text-primary-700">
         {emergencyAccount('money-market').tip}
       </p>
       <OptionGrid
         options={[
-          { value: true, label: 'Yes, show me how' },
-          { value: false, label: account ? 'Keep it where it is' : 'Decide later' },
+          { value: true, label: 'Yes, add to my plan' },
+          { value: false, label: 'Keep it where it is' },
         ]}
         selectedValue={choice}
         onChange={onChange}
         groupLabel={question}
       />
-      <p className="mt-2 text-sm text-primary-600">The guide won’t open an account or move any money for you.</p>
+      <p className="mt-2 text-sm text-primary-600">We’ll group your Fidelity setup steps after the questions. No money moves here.</p>
     </div>
   )
 }
@@ -72,10 +45,10 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
     journeyData.hasEmergencyFund ? emergencyAccount(journeyData.existingEmergencyFundType)?.value ?? '' : ''
   )
   const selectedAccount = hasEmergencyFund && emergencyAccount(accountType)
-  const showChoice = hasEmergencyFund === false || (hasEmergencyFund && offerFidelityMove(accountType))
+  const showChoice = hasEmergencyFund && offerFidelityMove(accountType)
   const [choice, setChoice] = useState(() => {
     if (hasEmergencyFund) return journeyData.moveToFidelity ?? null
-    return journeyData.emergencyAccountSetupDeferred ? false : null
+    return hasEmergencyFund === false && journeyData.emergencyAccountSetupDeferred === false
   })
   const [balance, setBalance] = useState(journeyData.emergencyFundCurrentAmount ?? '')
   const { isExiting, transitionTo } = useStepTransition()
@@ -86,20 +59,20 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
   }
 
   return (
-    <StepContainer
+    <StepContainer preview={{ emergencyFundCurrentAmount: balance }}
       title="Where you keep your savings"
       subtitle="Keep enough cash within easy reach for urgent bills. The rest could earn more in a separate account."
       isExiting={isExiting}
     >
       <StepPrompt label="Do you already have an account for emergencies?">
-        If you keep emergency money in an everyday account, choose Yes. You can use any bank, credit union or brokerage.
+        If you keep emergency money in an everyday account, choose Yes. Choose the account you use today.
       </StepPrompt>
       <OptionGrid
         options={accountOptions}
         selectedValue={hasEmergencyFund}
         onChange={(answer) => {
           setHasEmergencyFund(answer)
-          setChoice(null)
+          setChoice(answer ? null : false)
         }}
         groupLabel="Do you already have an account for emergencies?"
       />
@@ -135,14 +108,21 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
         />
       )}
 
-      {showChoice && (
-        <FidelityChoice account={selectedAccount} balance={balance} choice={choice} onChange={setChoice} />
+      {hasEmergencyFund === false && (
+        <label className="mt-5 flex cursor-pointer items-start gap-3 text-sm leading-relaxed text-primary-700">
+          <input type="checkbox" checked={choice === true} onChange={e => setChoice(e.target.checked)} className="mt-1 size-4 shrink-0 accent-accent-green-700" />
+          Add a Fidelity emergency savings walkthrough to my plan.
+        </label>
       )}
+      {showChoice && (
+        <FidelityChoice account={selectedAccount} choice={choice} onChange={setChoice} />
+      )}
+
+      {hasEmergencyFund !== null && <SavingsComparison onboarding />}
 
       <StepNavigation
         onBack={prevStep}
         onNext={handleNext}
-        nextLabel={showChoice && choice ? 'Show me the Fidelity guide' : 'Continue'}
         canGoNext={(hasEmergencyFund === false || Boolean(selectedAccount)) && (!showChoice || choice !== null)}
         isExiting={isExiting}
       />

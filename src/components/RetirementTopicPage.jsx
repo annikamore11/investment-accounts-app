@@ -14,7 +14,7 @@ import {
   getPlannedRetirementContributions,
 } from '@/utils/retirementMath'
 import { projectedRothCents, rothLimits } from '@/utils/rothIra'
-import { getGrossMonthlyIncome } from '@/utils/budgetMath'
+import { getBonusFigures, getGrossMonthlyIncome } from '@/utils/budgetMath'
 import { formatCents, getConfirmedPaycheckPlan, parseBalanceCents } from '@/utils/paycheckPlan'
 import TopicPageShell from './TopicPageShell'
 import SelfEmployedRetirementGuide from './SelfEmployedRetirementGuide'
@@ -22,13 +22,13 @@ import { isFidelity } from './journey/sections/EmergencyFund/accountTypes'
 import RetirementInvestments from './RetirementInvestments'
 import RothInvestingGuide from './RothInvestingGuide'
 import DepositGuide from './DepositGuide'
-import AccountSetupWalkthrough from './AccountSetupWalkthrough'
+import { FidelitySetupPanel } from './FidelitySetup'
+import AccountSetupWalkthrough, { completeRothSetup } from './AccountSetupWalkthrough'
 import Workplace401kWalkthrough from './Workplace401kWalkthrough'
 import { EmptyPanel, FactList, FactRow, Meter, Panel } from './TopicPanels'
 import { currentRothChoices, getRothInvestingAction, retirementProvider, rothInvestmentAnswer, rothChoiceFields } from '@/utils/retirementInvestments'
 import { getSectionPlan } from '@/utils/sectionPlan'
 import { hasCompletedRothWalkthrough, hasRothIraAnswer, needsRetirementAccount, needsWorkplace401kSetup } from '@/utils/accountSetup'
-import { getSectionState, settleStepFields } from '@/utils/sectionFlow'
 
 // The flightPlan.js tiers that belong to this topic — same tier data the
 // main dashboard uses, just filtered down to the ones relevant here.
@@ -47,7 +47,7 @@ function RetirementBalance({ cents, startingCents, onUpdate }) {
   const changed = amount !== (cents ?? null)
 
   return (
-    <Panel title="Your retirement savings" step="Other retirement savings" description={retirementBalanceHint}>
+    <Panel title="Your retirement savings" step="Retirement savings" description={retirementBalanceHint}>
       <form className="mt-3" onSubmit={(event) => {
         event.preventDefault()
         if (valid && changed) onUpdate('retirementBalanceCents', amount)
@@ -95,7 +95,8 @@ function RetirementBalance({ cents, startingCents, onUpdate }) {
 // looked authoritative. One panel now carries them, with the per-paycheck
 // figure the second panel was the only one to show.
 const ContributionsPanel = ({ journeyData }) => {
-  const { user, company, capturedMatch, missingMatch } = getContributionSummary(journeyData)
+  const bonus = getBonusFigures(journeyData)
+  const { user, company, capturedMatch, missingMatch, annualLimitCents, annualMatchCents } = getContributionSummary(journeyData)
   const { combinedTotal, otherPercent } = getCombinedSavingsRate(journeyData)
   const hasGross = getGrossMonthlyIncome(journeyData) > 0
   const has401k = journeyData.hasEmployer401k === true
@@ -118,11 +119,16 @@ const ContributionsPanel = ({ journeyData }) => {
                 ? `${money(getMonthlyDollarsForPercent(journeyData, user))} a month, about ${money(getPerPaycheckDollarsForPercent(journeyData, user))} a paycheck`
                 : 'Of your gross pay'}
             />
+            {bonus.gross > 0 && <FactRow
+              label="401(k) from bonuses & commission"
+              value={!journeyData.bonus401kMode || journeyData.bonus401kMode === 'unsure' ? 'Unknown' : money(bonus.contribution)}
+              caption="Annual estimate, separate from your regular savings rate"
+            />}
             <FactRow
               label="Employer match"
-              value={`${capturedMatch}%`}
-              caption={missingMatch
-                ? `Free money — your employer offers up to ${company}% and you are claiming ${capturedMatch}%`
+              value={annualLimitCents ? (annualMatchCents == null ? 'Unknown' : `${formatCents(annualMatchCents)} a year`) : formatRetirementRate(capturedMatch)}
+              caption={annualLimitCents ? `Yearly employer limit of ${formatCents(annualLimitCents)}` : missingMatch
+                ? `Your employer offers up to ${formatRetirementRate(company)} of pay`
                 : company > 0 ? 'You are claiming the full match on offer' : 'No match offered'}
             />
           </>
@@ -156,7 +162,7 @@ const AccountsPanel = ({ journeyData, planned, onOpenRoth }) => {
   }
 
   return (
-    <Panel title="Your accounts" step="Where your accounts live">
+    <Panel title="Your accounts" step="Other retirement savings">
       <FactList>
         {has401k && (
           <>
@@ -212,12 +218,12 @@ const RetirementTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, section
   const selfEmployed = journeyData.employment === 'self-employed'
   const tiers = plan.tiers.filter((tier) => TOPIC_TIER_IDS.includes(tier.id)
     && (tier.id !== 'max-roth-ira' || journeyData.hasEmployer401k !== true || journeyData.contributesToOtherRetirementAccount === true))
-  const { user } = getContributionSummary(journeyData)
+  const { user, matchKnown: formulaKnown } = getContributionSummary(journeyData)
   const { combinedTotal } = getCombinedSavingsRate(journeyData)
   const recorded = (value) => value != null && value !== ''
   const noWorkplacePlan = journeyData.hasEmployer401k === false
   const own401kKnown = noWorkplacePlan || recorded(journeyData.userContribution)
-  const matchKnown = noWorkplacePlan || (own401kKnown && recorded(journeyData.companyMatch))
+  const matchKnown = noWorkplacePlan || (own401kKnown && formulaKnown)
   const iraKnown = journeyData.contributesToOtherRetirementAccount === false
     || (journeyData.contributesToOtherRetirementAccount === true && recorded(journeyData.otherRetirementAccountPercent))
   const fullRateKnown = matchKnown && iraKnown
@@ -228,24 +234,8 @@ const RetirementTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, section
   const hasWorkplace = journeyData.hasEmployer401k === true
   const holdingsLabel = hasWorkplace && hasRoth ? '401(k) and Roth IRA investments' : hasWorkplace ? '401(k) investments' : 'Roth IRA holdings'
   const openInvestments = () => onChangeView('retirement-investments')
-  const completeAccount = (cents, fidelity, choices, purchased) => {
-    const otherProvider = !isFidelity(journeyData.rothIraInstitution) && journeyData.rothIraInstitution
-    const provider = fidelity ? 'Fidelity' : otherProvider || 'Other'
-    const updated = onUpdate({
-      contributesToOtherRetirementAccount: true,
-      rothIraInstitution: provider,
-      ...rothChoiceFields(journeyData, provider, choices, purchased),
-      rothIraSetupDeferred: false,
-      rothIraStartingCents: cents,
-      rothIraWalkthroughComplete: true,
-      rothInvestingReviewed: true,
-      ...(!hasRoth ? { retirementInvestmentChecks: { ...journeyData.retirementInvestmentChecks, roth: null }, otherRetirementAccountPercent: 0, rothIraPerPaycheckCents: null, willMaxRothIRA: false } : {}),
-    })
-    const steps = getSectionState('retirement', updated).steps
-    const providerIndex = steps.findIndex(({ name }) => name === 'Where your accounts live')
-    if (providerIndex >= 0 && (updated.hasEmployer401k !== true || updated.retirement401kInstitution)) {
-      onUpdate(settleStepFields(updated, 'retirement', providerIndex))
-    }
+  const completeAccount = (...answers) => {
+    completeRothSetup(journeyData, onUpdate, ...answers)
     onOpenHome()
   }
   const metrics = [
@@ -337,16 +327,21 @@ const RetirementTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, section
   if (journeyData.contributesToOtherRetirementAccount === false || hasCompletedRothWalkthrough(journeyData)) {
     views.push({
       id: 'account-setup', label: 'Roth IRA walkthrough', title: 'Set up a Roth IRA', icon: Landmark,
-      description: 'Open an account, choose your first deposit, and learn how to invest it',
-      content: (
+      description: hasRoth ? 'Review your first deposit and how to invest it' : 'Include a Roth IRA in your Fidelity setup guide',
+      content: !hasRoth ? (
+        <FidelitySetupPanel onOpenGuide={onOpenGuide}
+          onResume={journeyData.rothIraSetupDeferred !== false ? () => onUpdate('rothIraSetupDeferred', false) : null}
+          onDefer={() => { onUpdate('rothIraSetupDeferred', true); onOpenHome() }}
+        />
+      ) : (
         <AccountSetupWalkthrough
           type="retirement"
           journeyData={journeyData}
           startingCents={journeyData.rothIraStartingCents}
           saved={hasRoth}
-          atFidelity={!hasRoth || isFidelity(journeyData.rothIraInstitution)}
+          atFidelity={isFidelity(journeyData.rothIraInstitution)}
           onComplete={completeAccount}
-          onDefer={() => { if (!hasRoth) onUpdate('rothIraSetupDeferred', true); onOpenHome() }}
+          onDefer={onOpenHome}
         />
       ),
     })

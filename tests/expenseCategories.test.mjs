@@ -3,8 +3,22 @@ import test from 'node:test'
 import { addExpenseCategory, expenseFields, expenseLabel, expenseOptions } from '@/utils/expenseCategories'
 import { getTotalExpenses } from '@/utils/budgetMath'
 
-test('a new budget starts empty and prior category amounts reopen selected', () => {
-  assert.equal(expenseOptions().some(item => item.selected), false)
+test('new category budgets start with editable everyday expenses, while a single total stays unitemized', () => {
+  const options = expenseOptions({ expenseBreakdown: {} })
+  const starters = options.filter(item => item.selected)
+  assert.deepEqual(starters.map(item => item.key), ['rent', 'utilities', 'food', 'transportation', 'insurance', 'other'])
+  assert.ok(starters.every(item => item.amount === ''))
+  assert.deepEqual(expenseFields(options, false, 2100).expenseBreakdown, {})
+  starters[0].amount = 1200
+  starters[1].selected = false
+  const saved = expenseFields(addExpenseCategory(options, 'Pets'), true, '')
+  assert.equal(saved.monthlyExpenses, 1200)
+  const restored = expenseOptions(saved)
+  assert.equal(restored.find(item => item.key === 'utilities').selected, false)
+  assert.equal(restored.find(item => item.key === 'pets').selected, true)
+})
+
+test('prior category amounts reopen selected', () => {
   const expenseBreakdown = { rent: 1500, transportation: 250, food: 450, utilities: 100, insurance: 90, other: 20 }
   const options = expenseOptions({ expenseBreakdown })
   assert.deepEqual(expenseFields(options, true, '').expenseBreakdown, expenseBreakdown)

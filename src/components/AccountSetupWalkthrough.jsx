@@ -2,12 +2,29 @@
 
 import { useState } from 'react'
 import { getGoalAccountGuide } from '@/utils/goalAccount'
-import { currentRothChoices, currentRothHoldings } from '@/utils/retirementInvestments'
+import { isFidelity } from './journey/sections/EmergencyFund/accountTypes'
+import { currentRothChoices, currentRothHoldings, rothChoiceFields } from '@/utils/retirementInvestments'
 import { rothLimits } from '@/utils/rothIra'
 import RothInvestingGuide, { ROTH_INVESTING_STEPS } from './RothInvestingGuide'
 import RothLimitNote from './RothLimitNote'
 import WalkthroughStep, { walkthroughButton, walkthroughLink } from './ui/WalkthroughStep'
 import { formatCents, parsePlanAmount } from '@/utils/paycheckPlan'
+
+export function completeRothSetup(journeyData, onUpdate, cents, fidelity, choices, purchased) {
+  const hasRoth = journeyData.contributesToOtherRetirementAccount === true
+  const otherProvider = !isFidelity(journeyData.rothIraInstitution) && journeyData.rothIraInstitution
+  const provider = fidelity ? 'Fidelity' : otherProvider || 'Other'
+  onUpdate({
+    contributesToOtherRetirementAccount: true,
+    rothIraInstitution: provider,
+    ...rothChoiceFields(journeyData, provider, choices, purchased),
+    rothIraSetupDeferred: false,
+    rothIraStartingCents: cents,
+    rothIraWalkthroughComplete: true,
+    rothInvestingReviewed: true,
+    ...(!hasRoth ? { retirementInvestmentChecks: { ...journeyData.retirementInvestmentChecks, roth: null }, otherRetirementAccountPercent: 0, rothIraPerPaycheckCents: null, willMaxRothIRA: false } : {}),
+  })
+}
 
 const retirementGuide = {
   transferUrl: 'https://www.fidelity.com/customer-service/deposit-money',
@@ -38,7 +55,7 @@ export default function AccountSetupWalkthrough({ type, startingCents, onComplet
   const { intro, open, openUrl, openLabel, fund, transferUrl, invest, investUrl, investLabel } = guide
   const [step, setStep] = useState(0)
   const [amount, setAmount] = useState(startingCents == null ? '' : String(startingCents / 100))
-  const [fidelity, setFidelity] = useState(atFidelity)
+  const fidelity = !saved || atFidelity
   const cents = parsePlanAmount(amount)
   const showTransfer = !retirement || (cents > 0 && rothLimits(journeyData, cents).difference <= 0)
   const managed = type === 'brokerage' && journeyData.investmentMethod === 'managed'
@@ -86,10 +103,6 @@ export default function AccountSetupWalkthrough({ type, startingCents, onComplet
           {retirement && (
             <>
               <div><SourceLink href="https://www.irs.gov/taxtopics/tc309">Check Roth IRA eligibility at the IRS</SourceLink></div>
-              <label className="flex min-h-11 items-center gap-2 text-canvas-text">
-                <input type="checkbox" className="size-4 accent-plan-action" checked={fidelity} onChange={(event) => setFidelity(event.target.checked)} />
-                I’m setting up my account at Fidelity
-              </label>
             </>
           )}
         </>

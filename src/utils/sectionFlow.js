@@ -57,7 +57,11 @@ export const preserveRetirementProgress = (previous, updated) => {
   const section = getSection(sectionId)
   const before = getSectionSteps(section, previous)
   const after = getSectionSteps(section, updated)
-  const remap = (index) => after.findIndex(({ name }) => name === before[index]?.name)
+  const remap = (index) => {
+    const step = before.find((item, i) => (item.progressIndex ?? i) === index)
+    const next = after.findIndex(item => item.name === step?.name)
+    return after[next]?.progressIndex ?? next
+  }
   const progress = Object.fromEntries(['completedSteps', 'skippedSteps', 'staleSteps'].map((field) => [
     field,
     { ...updated[field], [sectionId]: indicesIn(updated[field], sectionId).map(remap).filter((index) => index >= 0) },

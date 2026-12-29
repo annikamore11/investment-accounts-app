@@ -19,9 +19,21 @@ test('provider choices round-trip and preserve unlisted saved providers', () => 
 test('a provider choice alone never adds a transfer to the plan', () => {
   const data = { contributesToOtherRetirementAccount: true, rothIraInstitution: 'Vanguard' }
   assert.equal(rothIraNeedsFidelityMove(data), false)
-  const requested = { ...data, moveRothIraToFidelity: true }
+})
+
+// Retirement no longer asks where an existing Roth IRA lives — asking to
+// add the walkthrough is enough on its own, whatever (if anything) is on
+// record for the institution. The one thing that still turns the move
+// off is the institution already reading as Fidelity — set only once the
+// move is actually confirmed done (see FlightPlanTierActions).
+test('wanting the walkthrough added to the plan requests a move, unless it already reads as Fidelity', () => {
+  const requested = { contributesToOtherRetirementAccount: true, moveRothIraToFidelity: true }
   assert.equal(rothIraNeedsFidelityMove(requested), true)
-  for (const provider of ['', UNKNOWN_PROVIDER, 'Fidelity', 'Fidelity Investments']) {
+  for (const provider of ['', UNKNOWN_PROVIDER, 'Vanguard']) {
+    assert.equal(rothIraNeedsFidelityMove({ ...requested, rothIraInstitution: provider }), true)
+  }
+  for (const provider of ['Fidelity', 'Fidelity Investments']) {
     assert.equal(rothIraNeedsFidelityMove({ ...requested, rothIraInstitution: provider }), false)
   }
+  assert.equal(rothIraNeedsFidelityMove({ ...requested, contributesToOtherRetirementAccount: false }), false)
 })

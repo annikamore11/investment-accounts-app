@@ -35,7 +35,7 @@ const AGE_OPTIONS = [
   { value: '46+', label: '46+' },
 ]
 
-const WorkAndAge = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepIndexInSection }) => {
+const WorkAndAge = ({ journeyData, updateJourneyData, nextStep, guided, getStepIndexInSection }) => {
   const [employment, setEmployment] = useState(journeyData.employment || '')
   const [has401k, setHas401k] = useState(journeyData.hasEmployer401k ?? null)
   const [age, setAge] = useState(journeyData.age || '')
@@ -81,10 +81,11 @@ const WorkAndAge = ({ journeyData, updateJourneyData, nextStep, prevStep, getSte
   }
 
   return (
-    <StepContainer title="Work and age" isExiting={isExiting}>
+    <StepContainer preview={{ employment, hasEmployer401k: has401k, age }} title="Work and age"
+      isExiting={isExiting}>
       <div className="space-y-7">
         <div>
-          <StepPrompt label="Employment status" />
+          <StepPrompt label={guided ? 'Which best describes your work right now?' : 'Employment status'} />
           <OptionGrid
             options={EMPLOYMENT_OPTIONS}
             selectedValue={employment}
@@ -109,13 +110,12 @@ const WorkAndAge = ({ journeyData, updateJourneyData, nextStep, prevStep, getSte
         )}
 
         <div>
-          <StepPrompt label="Age range" />
+          <StepPrompt label={guided ? 'What’s your age range?' : 'Age range'} />
           <OptionGrid options={AGE_OPTIONS} selectedValue={age} onChange={setAge} columns={4} groupLabel="Age range" />
         </div>
       </div>
 
       <StepNavigation
-        onBack={prevStep}
         onNext={handleNext}
         canGoNext={canContinue}
         isExiting={isExiting}

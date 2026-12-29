@@ -60,6 +60,9 @@ test('milestones can reach 100 with a short-term savings goal and no brokerage s
   const goal = data.investingGoals[0]
   assert.equal(score({ ...data, investingGoals: [{ ...goal, timeframe: '8', approach: 'cash' }] }, sections), 100)
   assert.equal(score({ ...data, investingGoals: [{ ...goal, approach: 'brokerage' }] }, sections), 88)
+  const brokerage = { ...data, investingGoals: [{ ...goal, approach: 'brokerage' }], riskTolerance: 5 }
+  assert.equal(score(brokerage, sections), 88)
+  assert.equal(score({ ...brokerage, investmentMethod: 'self-directed' }, sections), 100)
   assert.equal(score({ ...data, willMaxRothIRA: false }, sections), 88)
 })
 

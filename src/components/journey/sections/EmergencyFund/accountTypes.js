@@ -16,33 +16,33 @@ export const EMERGENCY_ACCOUNTS = [
   },
   {
     value: 'traditional', label: 'Regular savings',
-    tip: 'Regular savings keeps cash separate, but a low rate can cost you interest every year. Check the annual percentage yield (APY) on your statement.',
+    tip: 'Regular savings keeps emergency cash separate from everyday spending.',
   },
   {
     value: 'high-yield-savings', label: 'High-yield savings',
-    tip: 'You may already have a competitive rate. Check your annual percentage yield (APY) and how quickly you can transfer money to checking.',
+    tip: 'High-yield savings earns interest while keeping your emergency fund separate from everyday spending.',
   },
   {
     value: 'money-market-deposit', label: 'Money market deposit account',
-    tip: 'This is a bank or credit union deposit. Check its interest rate, minimum balance and withdrawal rules.',
+    tip: 'This is a bank or credit union deposit. Minimum balances and withdrawal rules vary by account.',
   },
   {
     value: 'money-market', label: 'Fidelity SPAXX',
-    tip: 'Fidelity’s SPAXX money market fund can earn more than a typical checking or savings account. Transfers back to your bank usually take 1–3 business days.',
+    tip: 'When SPAXX is your account’s core position, Fidelity automatically puts new cash deposits into SPAXX. You don’t need to place a buy order.',
     institution: FIDELITY,
   },
   {
     value: 'fidelity-sweep', label: 'Fidelity FDIC deposit sweep',
-    tip: 'Fidelity places this cash at participating banks. Check your rate and any other deposits at those banks when reviewing insurance limits.',
+    tip: 'Fidelity places this cash at participating banks. Other deposits at those banks may count toward the same insurance limits.',
     institution: FIDELITY,
   },
   {
     value: 'money-market-other', label: 'Other money market fund',
-    tip: 'Check the fund’s current yield and how quickly you can withdraw cash. The yield can change, and the fund has no deposit insurance.',
+    tip: 'A money market fund holds short-term investments and has no deposit insurance.',
   },
   {
     value: 'other', label: 'Other or not sure',
-    tip: 'Check your statement for the account name, what it earns and when you can withdraw your money.',
+    tip: 'You can update the account type later.',
   },
 ]
 
@@ -72,7 +72,7 @@ export function emergencyAccountFields(previous, hasAccount, type, balance, want
       existingEmergencyFundInstitution: '',
       moveToFidelity: null,
       emergencyAccountSetupDeferred: wantsGuide == null
-        ? previous.hasEmergencyFund === false && previous.emergencyAccountSetupDeferred === true
+        ? !(previous.hasEmergencyFund === false && previous.emergencyAccountSetupDeferred === false)
         : !wantsGuide,
     }
   }

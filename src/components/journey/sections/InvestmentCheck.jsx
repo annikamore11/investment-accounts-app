@@ -64,10 +64,10 @@ export default function InvestmentCheck({ journeyData, updateJourneyData, nextSt
             <p className="rounded-xl border border-primary-300 bg-onboarding-field p-4 text-sm leading-relaxed">
               {goal ? (status === 'unsure'
                 ? 'Look for fund names beside your cash balance. Check pending purchases before placing a new order.'
-                : 'Next, compare options and save the investments you’re considering for this goal.')
+                : 'In your Action plan, you’ll compare investments and save your choices for this goal.')
               : status === 'unsure'
                 ? 'Open your Roth IRA and look under Holdings or Positions. Look for fund names alongside your cash balance. You can add them later under Retirement.'
-                : 'Next, we’ll show you how to compare options and make your first purchase in your Roth IRA.'}
+                : 'After the questions, you can compare investments and learn how to buy them under Retirement.'}
             </p>
           )}
         </div>

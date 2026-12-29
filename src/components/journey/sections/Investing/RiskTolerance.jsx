@@ -1,17 +1,9 @@
 import React, { useState } from 'react'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
-import useStepTransition from '@/hooks/useStepTransition'
 
-const RiskTolerance = ({ journeyData, updateJourneyData, nextStep }) => {
-  const { isExiting, direction, transitionTo } = useStepTransition()
-  const goal = journeyData.investingGoals?.[0]
-  const [riskLevel, setRiskLevel] = useState(journeyData.riskTolerance || 5)
-
-  const handleNext = () => {
-    updateJourneyData('riskTolerance', riskLevel)
-    transitionTo(nextStep, 'forward')
-  }
+const RiskTolerance = ({ journeyData, onNext }) => {
+  const [riskLevel, setRiskLevel] = useState(Number(journeyData.riskTolerance) || 5)
 
   const getRiskLabel = () => {
     if (riskLevel === 1) return 'Very Conservative'
@@ -23,12 +15,8 @@ const RiskTolerance = ({ journeyData, updateJourneyData, nextStep }) => {
 
   return (
     <StepContainer
-      title="How comfortable are you with investment ups and downs?"
-      subtitle={goal?.approach === 'cash'
-        ? 'You chose savings for this goal. Think about how you’d feel if you invested for a future goal and the value dropped.'
-        : 'Imagine your investments dropped in value just before you needed the money. How would that affect your plans?'}
-      isExiting={isExiting}
-      direction={direction}
+      title="How much risk feels right?"
+      subtitle="Imagine your investments dropped just before you needed the money. How much would that affect your plans?"
     >
       <div className="space-y-6">
         {/* Risk Level Display */}
@@ -61,38 +49,15 @@ const RiskTolerance = ({ journeyData, updateJourneyData, nextStep }) => {
         </div>
         <details className="border-t border-primary-300 pt-3">
           <summary className="cursor-pointer text-sm font-semibold text-accent-green-700">What the risk levels mean</summary>
-          <div className="mt-3 space-y-4">
-            <p className="text-primary-700 leading-relaxed">
-              Investment risk tolerance measures how comfortable you are with the possibility of your investments losing value in the short term for the potential of higher returns over time.
-            </p>
-
-            <div className="bg-primary-50 rounded-lg p-5 border border-primary-200 space-y-3">
-              <div>
-                <span className="font-semibold text-primary-900">Level 1:</span>
-                <span className="text-primary-700 ml-2">You prioritize protecting your money above all else and cannot tolerate seeing it decrease, even temporarily.</span>
-              </div>
-              <div>
-                <span className="font-semibold text-primary-900">Levels 2-6:</span>
-                <span className="text-primary-700 ml-2">You can handle some market fluctuations and are willing to accept moderate ups and downs for better long-term growth potential.</span>
-              </div>
-              <div>
-                <span className="font-semibold text-primary-900">Levels 7-10:</span>
-                <span className="text-primary-700 ml-2">You're comfortable with significant market volatility and are willing to accept large swings in your account balance to maximize long-term growth.</span>
-              </div>
-            </div>
-
-            <p className="text-sm text-primary-600 italic">
-              There's no right or wrong answer—everyone has different comfort levels with risk.
-            </p>
+          <div className="mt-3 space-y-2 text-sm leading-relaxed text-primary-700">
+            <p><strong>1–3</strong> · Even a small drop would make me rethink my plans.</p>
+            <p><strong>4–6</strong> · I can handle some ups and downs while I save.</p>
+            <p><strong>7–10</strong> · I’m comfortable with bigger swings and could wait if the market fell.</p>
           </div>
-
         </details>
       </div>
 
-      <StepNavigation
-        onNext={handleNext}
-        isExiting={isExiting}
-      />
+      <StepNavigation onNext={() => onNext(riskLevel)} />
     </StepContainer>
   )
 }

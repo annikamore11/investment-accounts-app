@@ -5,7 +5,7 @@ import { projectedRothCents } from '@/utils/rothIra'
 export const investmentTypes = [
   'Target-date fund', 'U.S. stock fund', 'International stock fund', 'Global stock fund',
   'Bond fund', 'Balanced fund', 'Stable value fund', 'Cash or money market',
-  'Company stock', 'Managed portfolio', 'Other',
+  'ETF', 'Mutual fund', 'Company stock', 'Managed portfolio', 'Other',
 ]
 
 export function retirementProvider(data, account) {
@@ -118,7 +118,7 @@ export function validateHoldings(rows) {
   for (const row of rows) {
     const name = row.name.trim()
     const raw = String(row.percent ?? '').trim()
-    if (!investmentTypes.includes(row.type)) return { error: 'Choose an investment type for each entry.' }
+    if (!investmentTypes.includes(row.type)) return { error: 'Select a search result or choose a type manually.' }
     if (raw && (!/^\d+(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0 || Number(raw) > 100)) {
       return { error: 'Enter a percentage above 0 and up to 100, with up to two decimal places, or leave it blank.' }
     }

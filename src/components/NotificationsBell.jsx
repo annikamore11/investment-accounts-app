@@ -61,12 +61,12 @@ export default function NotificationsBell({ items = [], onSelect }) {
               You&rsquo;re all caught up.
             </p>
           ) : (
-            items.map(({ id, title, note, sectionId }) => (
+            items.map(({ id, title, note, sectionId, view }) => (
               <button
                 key={id}
                 type="button"
                 role="menuitem"
-                onClick={() => { setOpen(false); onSelect?.(sectionId) }}
+                onClick={() => { setOpen(false); onSelect?.(sectionId, view) }}
                 className="flex w-full min-h-11 items-start gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-chrome-hover"
               >
                 <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-amber-400" />

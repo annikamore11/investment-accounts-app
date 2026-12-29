@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { getGoalTimeline } from '@/utils/accountSetup'
 import { GOAL_APPROACHES, getGoalAccountChoice } from '@/utils/goalAccount'
 import SavingsAmount from '@/components/ui/SavingsAmount'
@@ -6,29 +6,42 @@ import { formatCents, parseBalanceCents } from '@/utils/paycheckPlan'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
-import StepPrompt from '@/components/ui/StepPrompt'
 import useStepTransition from '@/hooks/useStepTransition'
 
 const fieldStyle = 'w-full rounded-lg border bg-onboarding-field px-4 py-3 text-base text-primary-900 placeholder:text-primary-600 focus-visible:outline-2 focus-visible:outline-accent-green-600'
 const labelStyle = 'mb-2 block text-base font-medium text-primary-900'
 
-const GoalSelection = ({ journeyData, updateJourneyData, nextStep, reviewing }) => {
+const commonGoals = [
+  'Home down payment', 'Car', 'Vacation', 'Wedding', 'Education',
+  'Home improvements', 'Moving expenses', 'Starting a business',
+]
+
+function growthGuidance(timeframe, nearTerm) {
+  if (nearTerm) return 'With less than 3 years to go, consider savings or a money market fund. A market drop could leave you short when you need the money.'
+  if (timeframe.trim().toLowerCase() === 'none') return 'Could you wait a few years if the market fell? If so, investing may fit. If you might need the money soon, consider savings.'
+  if (Number(timeframe) <= 5) return 'With 3 to 5 years to go, consider savings if your date is fixed. Investing carries more risk if you can’t wait for a recovery.'
+  return 'With more than 5 years to go, investing gives your money more time to grow. Consider savings if you can’t risk a drop in value.'
+}
+
+const GoalSelection = ({ journeyData, updateJourneyData, nextStep }) => {
   const { isExiting, direction, transitionTo } = useStepTransition()
-  const [goal, setGoal] = useState(() => {
-    const current = journeyData.investingGoals?.[0]
-    return {
-      name: current?.name ?? '', amount: String(current?.amount ?? ''), timeframe: String(current?.timeframe ?? ''),
-      approach: current?.approach ?? (current ? journeyData.goalAccountSetup?.type : null) ?? null,
-    }
+  const current = journeyData.investingGoals?.[0]
+  const custom = current?.name && !commonGoals.includes(current.name)
+  const [selection, setSelection] = useState(custom ? 'other' : current?.name ?? '')
+  const [customName, setCustomName] = useState(custom ? current.name : '')
+  const [details, setDetails] = useState({
+    amount: String(current?.amount ?? ''), timeframe: String(current?.timeframe ?? ''),
+    approach: current?.approach ?? (current ? journeyData.goalAccountSetup?.type : null) ?? null,
   })
-  const existingCents = journeyData.investingGoals?.[0]?.savedCents
+  const goal = { ...details, name: selection === 'other' ? customName : selection }
+  const existingCents = current?.savedCents
   const [balance, setBalance] = useState(existingCents == null ? '' : String(existingCents / 100))
   const savedCents = parseBalanceCents(balance)
   const validBalance = balance === '' || savedCents != null
   const [errors, setErrors] = useState({})
 
   const updateGoal = (field, value) => {
-    setGoal({ ...goal, [field]: value })
+    setDetails({ ...details, [field]: value })
 
     // Clear error for this field when user starts typing
     if (errors[field]) {
@@ -90,36 +103,41 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep, reviewing }) 
   }
 
   const { monthlyTarget, nearTerm, remainingCents } = getGoalTimeline({ ...goal, savedCents })
-  const previousTarget = getGoalTimeline(journeyData.investingGoals?.[0]).monthlyTarget
+  const previousTarget = getGoalTimeline(current).monthlyTarget
   const showApproach = validateTimeframe(goal.timeframe)
   const canContinue = validBalance && goal.name.trim() && (!showApproach || goal.approach)
 
   return (
-    <StepContainer
-      title={reviewing ? 'What are you saving for?' : 'Why invest?'}
-      subtitle={reviewing
-        ? 'Your amount and timeline help us work out a monthly savings target.'
-        : 'Investing means buying stocks, bonds or funds that can grow in value or pay you income. That growth can help you reach a goal like a down payment. You can also lose money, so timing matters.'}
+    <StepContainer preview={{ investingGoals: [{ ...goal, savedCents }] }}
+      title="What are you saving for?"
+      subtitle="Your amount and timeline help us work out a monthly savings target."
       isExiting={isExiting}
       direction={direction}
     >
       <div className="space-y-5">
         <div>
-          {reviewing ? (
-            <label htmlFor="savings-goal-name" className={labelStyle}>Goal name</label>
-          ) : (
-            <StepPrompt htmlFor="savings-goal-name" label="What are you saving for?">
-              Think of something you’d like to pay for before retirement. If you need the money next year, a market drop could leave you short. A flexible date gives you more time to wait.
-            </StepPrompt>
-          )}
-          <input
-            id="savings-goal-name"
-            type="text"
-            value={goal.name}
-            onChange={(event) => updateGoal('name', event.target.value)}
-            placeholder="e.g. Home down payment"
+          <label htmlFor="savings-goal-name" className={labelStyle}>Savings goal</label>
+          <select
+            id="savings-goal-name" required
+            value={selection}
+            onChange={event => setSelection(event.target.value)}
             className={`${fieldStyle} border-primary-300`}
-          />
+          >
+            <option value="" disabled>Choose a goal</option>
+            {commonGoals.map(name => <option key={name} value={name}>{name}</option>)}
+            <option value="other">Other</option>
+          </select>
+          {selection === 'other' && (
+            <div className="mt-3">
+              <label htmlFor="custom-goal-name" className={labelStyle}>Name your goal</label>
+              <input
+                id="custom-goal-name" required type="text"
+                value={customName} onChange={event => setCustomName(event.target.value)}
+                placeholder="e.g. A year abroad"
+                className={`${fieldStyle} border-primary-300`}
+              />
+            </div>
+          )}
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
@@ -182,10 +200,8 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep, reviewing }) 
             </p>
           )}
           <h3 className="font-semibold text-primary-900">How would you like to grow this money?</h3>
-          <p className="mt-1 mb-3 text-sm leading-relaxed text-primary-700">
-            {nearTerm
-              ? 'With less than three years, consider a money market fund for smaller swings. Stocks and bonds could be down when you need to sell.'
-              : 'Investing offers growth potential, but the market could be down when you need the money.'}
+          <p className="mt-1 mb-3 text-sm leading-relaxed text-primary-700" aria-live="polite">
+            {growthGuidance(goal.timeframe, nearTerm)}
           </p>
           <OptionGrid
             groupLabel="How to grow this money"
@@ -194,7 +210,7 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep, reviewing }) 
             onChange={(value) => updateGoal('approach', value)}
           />
           {goal.approach === 'cash' && (
-            <p className="mt-2 text-sm text-primary-700">Money market funds can lose value and have no FDIC insurance.</p>
+            <p className="mt-2 text-sm text-primary-700">Money market funds have no FDIC insurance.</p>
           )}
         </div>
       )}

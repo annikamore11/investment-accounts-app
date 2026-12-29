@@ -1,7 +1,7 @@
 // Shared by the Retirement section's plan step so "what should this person do
 // next" is computed once from their numbers, not re-derived per component.
 
-import { getFreeToInvest, getGrossMonthlyIncome, getPaychecksPerMonth, getRothRate } from '@/utils/budgetMath'
+import { annualBasePay, getFreeToInvest, getGrossMonthlyIncome, getPaychecksPerMonth, getRothRate } from '@/utils/budgetMath'
 
 export const RETIREMENT_GOAL_PERCENT = 15
 
@@ -15,7 +15,10 @@ export const RETIREMENT_GOAL_PERCENT = 15
 // Returns the fields rather than writing them — see clearedIncomeFields
 // in budgetMath.js for why.
 export const clearedEmployer401kFields = () => ({
+  bonus401kMode: null,
+  bonus401kPercent: null,
   companyMatch: '',
+  annualMatchLimitCents: null,
   employerMatchTiers: [],
   userContribution: '',
   matchAfterTenure: null,
@@ -81,6 +84,20 @@ export function getEmployerMatchPercent(tiers, contribution = Infinity) {
   return match
 }
 
+// Stop inside the tier where the employer reaches its annual dollar limit.
+// A 50% match takes twice the employee contribution to reach the same cap.
+function contributionForMatch(tiers, target) {
+  let remaining = target
+  let contribution = 0
+  for (const { rate, width } of tiers) {
+    if (remaining <= 0) break
+    const portion = Math.min(Number(width), remaining * 100 / Number(rate))
+    contribution += portion
+    remaining -= portion * Number(rate) / 100
+  }
+  return contribution
+}
+
 export const getContributionSummary = (journeyData) => {
   // Authoritative guard, not just a courtesy at write time — these fields
   // only mean anything when there's a 401(k), and treating a stale
@@ -90,19 +107,32 @@ export const getContributionSummary = (journeyData) => {
   // forward; this makes existing saved data self-correct too.
   const hasEmployer401k = journeyData.hasEmployer401k === true
   const user = hasEmployer401k ? (Number(journeyData.userContribution) || 0) : 0
-  const matchKnown = hasEmployer401k && journeyData.companyMatch != null && String(journeyData.companyMatch).trim() !== ''
+  const hasFormula = hasEmployer401k && journeyData.companyMatch != null && String(journeyData.companyMatch).trim() !== ''
   const contributionKnown = hasEmployer401k && journeyData.userContribution != null && String(journeyData.userContribution).trim() !== ''
-  const tiers = matchKnown ? journeyData.employerMatchTiers : null
-  const hasTiers = Array.isArray(tiers) && tiers.length > 0
-  const company = hasTiers ? getEmployerMatchPercent(tiers) : matchKnown ? (Number(journeyData.companyMatch) || 0) : 0
-  const fullMatchContribution = hasTiers ? tiers.reduce((total, { width }) => total + Number(width), 0) : company
-  const capturedMatch = hasTiers ? getEmployerMatchPercent(tiers, user) : Math.min(user, company)
+  const tiers = hasFormula && journeyData.employerMatchTiers?.length
+    ? journeyData.employerMatchTiers
+    : [{ rate: 100, width: hasFormula ? Number(journeyData.companyMatch) || 0 : 0 }]
+  const maximum = getEmployerMatchPercent(tiers)
+  const limit = journeyData.annualMatchLimitCents
+  const annualLimitCents = maximum > 0 && Number.isSafeInteger(limit) && limit > 0 ? limit : null
+  const pay = maximum > 0 ? annualBasePay(journeyData) : 0
+  const needsMatchPay = annualLimitCents != null && !(pay > 0)
+  const matchKnown = hasFormula && !needsMatchPay
+  // Cents divided by annual dollars gives percentage points of regular pay.
+  const company = needsMatchPay ? 0 : annualLimitCents == null ? maximum : Math.min(maximum, annualLimitCents / pay)
+  const fullMatchContribution = company < maximum ? contributionForMatch(tiers, company)
+    : tiers.reduce((total, { width }) => total + Number(width), 0)
+  const capturedMatch = Math.min(company, getEmployerMatchPercent(tiers, user))
   const total = user + capturedMatch
 
   return {
     user,
     company,
     matchKnown,
+    needsMatchPay,
+    annualLimitCents,
+    annualMatchCents: pay > 0 && contributionKnown ? Math.round(pay * capturedMatch) : null,
+    annualMaxMatchCents: pay > 0 ? Math.round(pay * company) : null,
     fullMatchContribution,
     capturedMatch,
     total,
@@ -115,7 +145,7 @@ export function getMatchBeforeRothSuggestion(journeyData) {
   if (!missingMatch || getOtherAccountPercent(journeyData) <= 0) return null
   return {
     title: 'Get more of your employer match',
-    detail: `You’re contributing to your Roth IRA while leaving some employer match on the table. If it fits your budget, consider contributing ${formatRetirementRate(fullMatchContribution)} of your pay to your 401(k) for the full match, then putting any additional retirement savings toward your Roth IRA if eligible.`,
+    detail: `You’re contributing to your Roth IRA while leaving some employer match on the table. If it fits your budget, consider contributing ${formatMatchTarget(fullMatchContribution)} of your pay to your 401(k) for the full match, then putting any additional retirement savings toward your Roth IRA if eligible.`,
   }
 }
 
@@ -142,14 +172,18 @@ export const getCombinedSavingsRate = (journeyData) => {
 }
 
 export const formatRetirementRate = (rate) => `${Math.round(rate * 10) / 10}%`
+// The election input accepts tenths. Never round a full-match target down.
+export const formatMatchTarget = rate => `${Math.ceil(rate * 10 - 1e-9) / 10}%`
 
 export function getPlannedRetirementContributions(journeyData, cashflow, allocations) {
   const gross = cashflow.gross
   if (!allocations || !Number.isFinite(gross) || gross <= 0) return null
 
-  const { user, capturedMatch, total } = getContributionSummary(journeyData)
+  const { user, capturedMatch, annualLimitCents, annualMatchCents, total } = getContributionSummary(journeyData)
   const payrollCents = Math.round(gross * user)
-  const matchCents = Math.round(gross * capturedMatch)
+  const matchCents = annualLimitCents && annualMatchCents != null
+    ? Math.round(annualMatchCents / 12)
+    : Math.round(gross * capturedMatch)
   const currentRothCents = Math.round(cashflow.iraMonthly * 100)
   const rothCents = allocations.roth ?? currentRothCents
   const extraCents = allocations.retirement ?? 0
@@ -198,8 +232,8 @@ export const getAdditionalSavingsItem = (journeyData) => {
       severity: 'done',
       title: `You're hitting the ${RETIREMENT_GOAL_PERCENT}% savings benchmark`,
       detail: canRoth === true
-        ? `Between your accounts, you're at ${combinedTotal}% — right on track. Your 401(k) also supports Roth contributions, so you're welcome to consolidate future savings there, but no change needed.`
-        : `Between your accounts, you're at ${combinedTotal}% — right on track.`,
+        ? `Between your accounts, you're at ${formatRetirementRate(combinedTotal)} — right on track. Your 401(k) also supports Roth contributions, so you're welcome to consolidate future savings there, but no change needed.`
+        : `Between your accounts, you're at ${formatRetirementRate(combinedTotal)} — right on track.`,
     }
   }
 

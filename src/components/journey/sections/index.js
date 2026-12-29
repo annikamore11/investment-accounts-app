@@ -73,6 +73,8 @@ export const INITIAL_JOURNEY_DATA = {
   // Track irregular income separately from regular pay and retirement contributions.
   hasBonusIncome: null,
   annualBonusAmount: '',
+  bonus401kMode: null,
+  bonus401kPercent: null,
   hasDebt: null,
   debts: [], // [{ name, balance, apr, minPayment }]
 
@@ -99,6 +101,7 @@ export const INITIAL_JOURNEY_DATA = {
   rothInvestmentAnswer: null,
   rothInvestmentPlan: null,
   companyMatch: '',
+  annualMatchLimitCents: null,
   employerMatchTiers: [],
   userContribution: '',
   // Asked for everyone, 401(k) or not — the 15% savings goal is computed
@@ -144,6 +147,7 @@ export const INITIAL_JOURNEY_DATA = {
   paycheckPlan: null,
 
   // Progress tracking
+  guidedPlan: null,
   lastStepInSection: emptyPerSection(() => 0),
   sectionCompletion: emptyPerSection(() => false),
   completedSteps: emptyPerSection(() => []),

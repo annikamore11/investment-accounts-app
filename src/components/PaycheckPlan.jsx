@@ -1,17 +1,72 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Pencil } from 'lucide-react'
 import {
-  displayPlanAmount, formatCents, getAutomationSchedule, getConfirmedPaycheckPlan, getExampleSplit,
-  getGoalPlanChange, getPaycheckDraft, getPaycheckAmounts, getPaycheckBuckets, getPaycheckPlanBasis, getTakeHomeBreakdown,
+  displayPlanAmount, formatCents, getAutomationSchedule, getConfirmedPaycheckPlan, getPaycheckPriorities, getPrioritySplit,
+  getGoalPlanChange, getFocusedPaycheckDraft, getPaycheckAmounts, getPaycheckBuckets, getPaycheckPlanBasis, getTakeHomeBreakdown,
   needsPaycheckTimingReview, toMonthlyPlanCents,
 } from '@/utils/paycheckPlan'
-import { getGoalDepositAction, needsGoalFocus } from '@/utils/planFocus'
+import { getFocusLabel, getGoalDepositAction, needsGoalFocus, priorityReason } from '@/utils/planFocus'
+import { rothLimits } from '@/utils/rothIra'
 import { getGoalTimeline } from '@/utils/accountSetup'
 import { PeriodToggle, TakeHomeBreakdown } from './MoneyFlow'
+import PaydayCheck from './PaydayCheck'
+import { localDay, paydayCashFlow, paydayWindow } from '@/utils/paydayCashFlow'
+import RothLimitNote from './RothLimitNote'
 import { PlanUpdateButton } from './PlanUpdateActions'
 import { formatRetirementRate, getPlannedRetirementContributions } from '@/utils/retirementMath'
+
+const colors = { emergency: '#279676', retirement: '#7886c3', goal: '#c48a40', checking: 'var(--chrome-border)' }
+
+function SplitPreview({ breakdown, valid, goalGap, shortfall, onEdit, editing, reason, perPaycheck, canToggle, onToggle, title }) {
+  const { rows, bufferCents } = breakdown
+  const amounts = rows.filter(row => colors[row.id]).sort((a, b) => b.cents - a.cents)
+  const available = amounts.reduce((sum, row) => sum + row.cents, bufferCents)
+  const deductions = rows.filter(row => ['roth', 'tax'].includes(row.id) && row.cents > 0)
+    .map(row => formatCents(row.cents) + ' for ' + (row.id === 'tax' ? 'taxes' : 'your Roth IRA'))
+  const split = [...amounts, { id: 'checking', label: shortfall ? 'Over budget' : 'Extra checking buffer', cents: bufferCents }]
+  return (
+    <section className="overflow-hidden rounded-[18px] border border-chrome-border bg-chrome-panel">
+      <div className="flex flex-wrap items-start justify-between gap-4 bg-[var(--section-ink,#0b4035)] px-5 py-5 text-white sm:px-7 sm:py-6">
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-medium text-white/90">{available < 0 ? 'Shortfall' : 'Available to split'} {perPaycheck ? 'per paycheck on average' : 'each month'}</h2>
+          <p className="font-display mt-1 text-[clamp(2.25rem,5vw,3rem)] leading-tight font-normal wrap-anywhere">{valid ? formatCents(Math.abs(available)) : '—'}</p>
+        </div>
+        {canToggle && <PeriodToggle perPaycheck={perPaycheck} onChange={onToggle} showAverage />}
+        <p className="w-full text-[14px] text-white/85">
+          After {new Intl.ListFormat('en-US').format(['bills', 'debt minimums', ...(valid ? deductions : [])])}.
+        </p>
+      </div>
+      <div className="px-5 pt-3 pb-4 sm:px-7">
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <h2 className="text-lg font-semibold text-canvas-heading">{title}</h2>
+          <button type="button" className="guide-link" aria-expanded={editing} aria-controls="paycheck-editor" onClick={onEdit}>
+            <Pencil className="size-4" aria-hidden="true" /> {editing ? 'Hide editor' : 'Adjust amounts'}
+          </button>
+        </div>
+        {reason && <p className="text-[15px] text-canvas-muted wrap-anywhere">{reason}</p>}
+        {!editing && valid && !shortfall && available > 0 && <div className="mt-4 mb-3 flex h-3 gap-1" aria-hidden="true">
+          {split.filter(row => row.cents > 0).map(row => <span key={row.id} className="rounded-sm" style={{ flex: row.cents, background: colors[row.id] }} />)}
+        </div>}
+        <dl aria-live="polite" className="mt-2 divide-y divide-chrome-border/60 text-[15px] text-canvas-text">
+          {valid && split.filter(row => !editing || row.id === 'checking').map(({ id, label, cents }) => (
+            <div key={id} className={`flex items-baseline justify-between gap-3 py-2.5 ${id === 'checking' ? 'font-semibold text-canvas-heading' : ''}`}>
+              <dt className="flex min-w-0 items-center gap-2.5 wrap-anywhere">
+                <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: colors[id] }} />
+                <span>{label}
+                  {id === 'goal' && goalGap > 0 && <span className="block text-[13px] text-canvas-muted">{formatCents(goalGap)} below monthly target</span>}
+                </span>
+              </dt>
+              <dd className="shrink-0 font-semibold tabular-nums">{formatCents(Math.abs(cents))}</dd>
+            </div>
+          ))}
+        </dl>
+        {shortfall && <p role="alert" className="text-[15px] text-plan-warning">Reduce the amounts or review your budget before confirming.</p>}
+      </div>
+    </section>
+  )
+}
 
 const inputStyle = 'w-full rounded-lg border border-chrome-border bg-chrome px-3 py-2 text-base text-canvas-heading'
 const secondary = 'inline-flex min-h-11 items-center gap-2 rounded-md px-2 text-sm font-medium text-plan-action hover:bg-chrome-hover'
@@ -51,7 +106,7 @@ export function PaycheckTransferSchedule({ cashflow, allocations, frequency, fir
   )
 }
 
-export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, onUpdate, onChangeView, onOpenRetirement, onOpenAutomation, onOpenAccountSetup, onOpenHome }) {
+export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, onUpdate, onChangeView, onOpenRetirement, onOpenAutomation, onOpenAccountSetup, onOpenHome, onFinish }) {
   const saved = journeyData.paycheckPlan
   const basis = getPaycheckPlanBasis(journeyData, cashflow)
   const current = getConfirmedPaycheckPlan(journeyData, cashflow, retirementKnown)
@@ -60,11 +115,13 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
   const frequency = journeyData.payFrequency
   const paycheckPeriods = cashflow.paychecksPerMonth
   const canShowPaychecks = paycheckPeriods > 1
-  const [perPaycheck, setPerPaycheck] = useState(canShowPaychecks)
+  const [perPaycheck, setPerPaycheck] = useState(false)
+  const [editing, setEditing] = useState(false)
   const periods = canShowPaychecks && perPaycheck ? paycheckPeriods : 1
-  const [draft, setDraft] = useState(() => toDraft(getPaycheckDraft(journeyData, cashflow)))
+  const [draft, setDraft] = useState(() => toDraft(getFocusedPaycheckDraft(journeyData, cashflow, ready)))
   const [firstShare, setFirstShare] = useState(() => String(saved?.firstShare ?? 50))
   const [timingChecked, setTimingChecked] = useState(Boolean(current))
+  const [paydayDraft, setPaydayDraft] = useState(null)
   const [useUnevenSplit, setUseUnevenSplit] = useState(frequency === 'semimonthly' && saved?.firstShare != null && saved.firstShare !== 50)
 
   if (cashflow.status === 'unknown') {
@@ -84,19 +141,22 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
   const allocations = Object.fromEntries(buckets.map(({ id }) => [id, toMonthlyPlanCents(fields[id].value, fields[id].periods)]))
   const validAmounts = Object.values(allocations).every((amount) => amount !== null)
   const total = Object.values(allocations).reduce((sum, amount) => sum + (amount ?? 0), 0)
-  const overview = getTakeHomeBreakdown(cashflow, allocations)
-  const buffer = periods > 1 ? getTakeHomeBreakdown(cashflow, allocations, undefined, periods).bufferCents : overview.bufferCents
+  const goal = journeyData.investingGoals?.[0]?.name
+  const overview = getTakeHomeBreakdown(cashflow, allocations, goal)
+  const breakdown = periods === 1 ? overview : getTakeHomeBreakdown(cashflow, allocations, goal, periods)
   const { bufferCents: availableForGoals } = getTakeHomeBreakdown(cashflow, { tax: allocations.tax, roth: allocations.roth })
   const hasUnevenSplit = total > 0 && frequency === 'semimonthly' && useUnevenSplit
   const share = hasUnevenSplit ? Number(firstShare) : 50
   const validShare = (!hasUnevenSplit || firstShare !== '') && Number.isInteger(share) && share >= 0 && share <= 100
   const valid = validAmounts && overview.bufferCents >= 0 && validShare
   const needsTiming = needsPaycheckTimingReview(cashflow, allocations) || share !== 50
-  const canConfirm = valid && (!needsTiming || (ready && timingChecked))
+  const period = paydayDraft && paydayWindow(localDay(), paydayDraft.payday, journeyData.expenseBreakdown)
+  const paydayResult = period && paydayCashFlow(paydayDraft)
+  const timingValid = !paydayDraft || (paydayResult !== null && (paydayResult.remaining ?? 0) >= 0)
+  const canConfirm = valid && timingValid && (!needsTiming || (ready && timingChecked))
   const confirmed = current && share === current.firstShare
     && buckets.every(({ id }) => current.allocations[id] === allocations[id]) && (!needsTiming || timingChecked)
   const retirement = validAmounts && retirementKnown ? getPlannedRetirementContributions(journeyData, cashflow, allocations) : null
-  const goal = journeyData.investingGoals?.[0]?.name
   const goalChange = getGoalPlanChange(journeyData)
   const { monthlyTarget, savedCents } = getGoalTimeline(journeyData.investingGoals?.[0])
   const targetCents = monthlyTarget == null ? null : monthlyTarget * 100
@@ -104,14 +164,21 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
   const hasGoalTransfer = goal && allocations.goal > 0
   const deposit = confirmed && getGoalDepositAction(journeyData, current)
   const chooseFocus = confirmed && hasGoalTransfer && needsGoalFocus(journeyData)
+  const priorities = getPaycheckPriorities(journeyData, cashflow, retirementKnown)
+  const focus = journeyData.planFocus?.kind
   const examples = [
-    { id: 'goal', label: goal ? `Put more toward ${goal}` : 'Put more toward a house or another goal' },
-    { id: 'retirement', label: 'Build retirement contributions faster' },
-    { id: 'emergency', label: 'Build emergency savings faster' },
+    ...(priorities.caps.emergency > 0 ? ['security'] : []),
+    'retirement',
+    ...(priorities.caps.goal > 0 ? ['goal'] : []),
+    'auto',
   ]
-  const includeEmergency = !Number(journeyData.emergencyFundGoal)
-    || Number(journeyData.emergencyFundCurrentAmount) < Number(journeyData.emergencyFundGoal)
-  const cadence = { weekly: 'Weekly pay', biweekly: 'Pay every two weeks', semimonthly: 'Pay twice a month' }[frequency]
+  const suggested = examples.includes(focus) && !saved && ready && cashflow.status === 'surplus' && priorities.suggested !== 'hold'
+    && Object.entries(getPrioritySplit(availableForGoals, focus, priorities)).every(([id, cents]) => allocations[id] === cents)
+  const reason = !ready ? 'Confirm your debt payments and retirement contributions to get a suggested split.'
+    : !suggested ? null
+      : focus === 'auto' ? priorityReason(priorities, goal) : 'You chose “' + getFocusLabel({ kind: focus }, goal) + '” in Priorities.'
+  const limits = rothLimits(journeyData, allocations.roth * 12)
+  const showRothWarning = allocations.roth > 0 && (limits.checkIncome || limits.difference >= 0)
   const shortfall = overview.bufferCents < 0
 
   const save = (event) => {
@@ -129,30 +196,16 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
       basis,
       taxesWithheld: cashflow.taxesWithheld,
     })
+    onFinish?.()
   }
 
   return (
     <form className="space-y-4" onSubmit={save}>
-      <section className="rounded-xl border border-plan-action/25 bg-plan-highlight-surface p-4 sm:flex sm:items-start sm:justify-between sm:gap-6 sm:p-6">
-        <div>
-          {cadence && <p className="text-xs font-medium text-canvas-muted">{cadence}</p>}
-          <h2 className="mt-1 font-medium text-canvas-heading">{shortfall ? 'Over budget' : 'Checking buffer'}</h2>
-          <p aria-live="polite" className="mt-1 flex flex-wrap items-baseline gap-x-2">
-            <span className={`text-4xl font-semibold tracking-tight tabular-nums ${shortfall ? 'text-plan-warning' : 'text-canvas-heading'}`}>
-              {validAmounts ? formatCents(Math.abs(buffer)) : '—'}
-            </span>
-            <span className="text-sm text-canvas-muted">{periods > 1 ? 'per paycheck on average' : 'per month'}</span>
-          </p>
-          <p className="mt-1 text-sm text-canvas-muted">
-            {shortfall ? 'Reduce allocations or review your bills.' : 'Left in checking after bills and planned transfers.'}
-          </p>
-        </div>
-        {canShowPaychecks && (
-          <div className="mt-3 shrink-0 sm:mt-0">
-            <PeriodToggle perPaycheck={perPaycheck} onChange={setPerPaycheck} showAverage />
-          </div>
-        )}
-      </section>
+      <SplitPreview {...{ breakdown, shortfall, editing, reason, perPaycheck, goalGap }} valid={validAmounts} canToggle={canShowPaychecks}
+        onToggle={setPerPaycheck} onEdit={() => setEditing(!editing)}
+        title={editing ? 'Adjust your split' : confirmed ? 'Confirmed split' : suggested ? 'Suggested split' : 'Your split'} />
+      {!editing && showRothWarning && <RothLimitNote data={journeyData} amountCents={allocations.roth * 12} recurring />}
+      {!editing && !valid && !shortfall && <p role="alert" className="text-plan-warning">Adjust the amounts and paycheck timing before confirming.</p>}
 
       {saved && !current && (
         <div role="status" className="space-y-1 px-1 text-sm">
@@ -164,113 +217,120 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
         </div>
       )}
 
-      {ready && availableForGoals > 0 && (
-        <section className="plan-surface">
-          <h2 className="mb-3 text-sm font-semibold text-canvas-heading">Select to help you get started</h2>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {examples.map(({ id, label }) => {
-              const example = getExampleSplit(availableForGoals, id, includeEmergency, Boolean(goal))
-              const selected = Object.entries(example).every(([key, value]) => allocations[key] === value)
-              return (
+      <div id="paycheck-editor" hidden={!editing} className="space-y-3">
+        {ready && availableForGoals > 0 && (
+          <details className="plan-surface">
+            <summary className="cursor-pointer text-[15px] font-semibold text-plan-action">Try a different split</summary>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {examples.map(kind => {
+                const example = getPrioritySplit(availableForGoals, kind, priorities)
+                const selected = Object.entries(example).every(([key, value]) => allocations[key] === value)
+                return (
+                  <button key={kind} type="button" aria-pressed={selected}
+                    className="min-h-12 rounded-lg border border-chrome-border px-3 py-2 text-left text-[15px] font-medium text-canvas-heading hover:bg-chrome-hover aria-pressed:border-plan-action aria-pressed:bg-plan-highlight-surface"
+                    onClick={() => {
+                      setDraft(previous => ({ ...previous, ...toDraft(example) }))
+                      setTimingChecked(false)
+                    }}>
+                    {getFocusLabel({ kind }, goal)}
+                  </button>
+                )
+              })}
+            </div>
+          </details>
+        )}
+
+        <section className="plan-surface space-y-3">
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-semibold text-canvas-heading">
+              {periods > 1 ? 'Average amounts per paycheck' : 'Monthly amounts'}
+            </legend>
+            <div className="divide-y divide-chrome-border/60">
+              {buckets.map(({ id, label }) => (
+                <label key={id} className="flex min-h-12 items-center justify-between gap-4 py-2 text-sm text-canvas-text">
+                  <span className="min-w-0">{id === 'goal' && goal ? goal : label}</span>
+                  <span className="relative w-28 shrink-0 sm:w-36">
+                    <span aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 text-canvas-muted">$</span>
+                    <input
+                      name={id} type="text" inputMode="decimal"
+                      className={`${inputStyle} pl-7 text-right tabular-nums`}
+                      value={displayPlanAmount(fields[id].value, fields[id].periods, periods)}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        setDraft((previous) => ({ ...previous, [id]: { value, periods } }))
+                        setTimingChecked(false)
+                      }}
+                    />
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {allocations.retirement > 0 && (
+            <p className="text-sm text-canvas-muted">Extra retirement savings are separate from payroll deductions and your Roth IRA. If you plan to put that money in your Roth IRA, enter it only on the Roth IRA line.</p>
+          )}
+          {allocations.roth > 0 && <RothLimitNote data={journeyData} amountCents={allocations.roth * 12} recurring />}
+          {goal && goalGap != null && (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-chrome-border pt-3 text-sm">
+              <p className="min-w-0 flex-1 basis-60 wrap-anywhere text-canvas-muted" aria-live="polite">
+                {targetCents === 0 ? `You’ve reached your target for ${goal}.` : (
+                  <>{goal} needs <strong className="text-canvas-heading">{formatCents(targetCents)} a month</strong>{savedCents > 0 && ` with ${formatCents(savedCents)} already saved`}.</>
+                )}
+                {goalGap > 0 ? ` You’re ${formatCents(goalGap)} short each month.` : goalGap === 0 ? ' Your plan matches the target.' : ` You’re ${formatCents(-goalGap)} above target.`}
+                {goalGap > 0 && overview.bufferCents < goalGap && ' The full amount exceeds your current budget.'}
+              </p>
+              {goalGap !== 0 && (
                 <button
-                  key={id}
                   type="button"
-                  aria-pressed={selected}
-                  className="flex min-h-12 items-center justify-between gap-2 rounded-lg border border-chrome-border bg-chrome px-3 py-2 text-left text-sm font-medium text-canvas-heading hover:bg-chrome-hover aria-pressed:border-plan-action/60 aria-pressed:bg-plan-highlight-surface"
+                  className={secondary}
                   onClick={() => {
-                    setDraft((previous) => ({ ...previous, ...toDraft(example) }))
+                    setDraft((previous) => ({ ...previous, ...toDraft({ goal: targetCents }) }))
                     setTimingChecked(false)
                   }}
                 >
-                  <span className="min-w-0 wrap-anywhere">{label}</span>
-                  <ArrowRight className="size-4 shrink-0 text-canvas-muted" aria-hidden="true" />
+                  Use monthly target
                 </button>
-              )
-            })}
-          </div>
-        </section>
-      )}
-
-      <section className="plan-surface space-y-3">
-        <fieldset>
-          <legend className="mb-1.5 text-sm font-semibold text-canvas-heading">
-            {periods > 1 ? 'Average amounts per paycheck' : 'Monthly amounts'}
-          </legend>
-          <div className="divide-y divide-chrome-border/60">
-            {buckets.map(({ id, label }) => (
-              <label key={id} className="flex min-h-12 items-center justify-between gap-4 py-2 text-sm text-canvas-text">
-                <span className="min-w-0">{id === 'goal' && goal ? goal : label}</span>
-                <span className="relative w-28 shrink-0 sm:w-36">
-                  <span aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 text-canvas-muted">$</span>
-                  <input
-                    name={id} type="text" inputMode="decimal"
-                    className={`${inputStyle} pl-7 text-right tabular-nums`}
-                    value={displayPlanAmount(fields[id].value, fields[id].periods, periods)}
-                    onChange={(event) => {
-                      const value = event.target.value
-                      setDraft((previous) => ({ ...previous, [id]: { value, periods } }))
-                      setTimingChecked(false)
-                    }}
-                  />
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        {goal && goalGap != null && (
-          <div className="flex flex-wrap items-center justify-between gap-x-3 border-t border-chrome-border pt-3 text-sm">
-            <p className="min-w-0 flex-1 basis-60 wrap-anywhere text-canvas-muted" aria-live="polite">
-              {targetCents === 0 ? `You’ve reached your target for ${goal}.` : (
-                <>{goal} needs <strong className="text-canvas-heading">{formatCents(targetCents)} a month</strong>{savedCents > 0 && ` with ${formatCents(savedCents)} already saved`}.</>
               )}
-              {goalGap > 0 ? ` You’re ${formatCents(goalGap)} short each month.` : goalGap === 0 ? ' Your plan matches the target.' : ` You’re ${formatCents(-goalGap)} above target.`}
-              {goalGap > 0 && overview.bufferCents < goalGap && ' The full amount exceeds your current budget.'}
+            </div>
+          )}
+          {!validAmounts && <p role="status" className="text-sm text-plan-warning">Enter dollar amounts with up to two decimal places.</p>}
+          {retirement && (
+            <p className="border-t border-chrome-border pt-3 text-sm text-canvas-muted" aria-live="polite">
+              Retirement savings rate <span className="font-medium text-canvas-heading">{formatRetirementRate(retirement.currentRate)} today</span>
+              <span> → </span><span className="font-medium text-plan-action">{formatRetirementRate(retirement.plannedRate)} with this plan</span>
+              {' '}of gross pay, including any employer match.
             </p>
-            {goalGap !== 0 && (
-              <button
-                type="button"
-                className={secondary}
-                onClick={() => {
-                  setDraft((previous) => ({ ...previous, ...toDraft({ goal: targetCents }) }))
-                  setTimingChecked(false)
-                }}
-              >
-                Use monthly target
-              </button>
-            )}
-          </div>
-        )}
-        {!validAmounts && <p role="status" className="text-sm text-plan-warning">Enter dollar amounts with up to two decimal places.</p>}
-        {retirement && (
-          <p className="border-t border-chrome-border pt-3 text-sm text-canvas-muted" aria-live="polite">
-            Retirement savings rate <span className="font-medium text-canvas-heading">{formatRetirementRate(retirement.currentRate)} today</span>
-            <span> → </span><span className="font-medium text-plan-action">{formatRetirementRate(retirement.plannedRate)} with this plan</span>
-            {' '}of gross pay, including any employer match.
-          </p>
-        )}
-        {total > 0 && frequency === 'semimonthly' && (
-          <div className="border-t border-chrome-border pt-3">
-            <label className="flex items-start gap-2 text-sm text-canvas-text">
-              <input
-                type="checkbox"
-                className="mt-0.5 size-4 shrink-0 accent-plan-action"
-                checked={useUnevenSplit}
-                onChange={(event) => { setUseUnevenSplit(event.target.checked); setTimingChecked(false) }}
-              />
-              Split my two paychecks differently
-            </label>
-            {useUnevenSplit && (
-              <label className="mt-2 block text-sm text-canvas-text">
-                Share of transfers from the first paycheck (%)
+          )}
+          {total > 0 && frequency === 'semimonthly' && (
+            <div className="border-t border-chrome-border pt-3">
+              <label className="flex items-start gap-2 text-sm text-canvas-text">
                 <input
-                  type="number" min="0" max="100" step="1" required className={`${inputStyle} mt-1 block max-w-28`}
-                  value={firstShare} onChange={(event) => { setFirstShare(event.target.value); setTimingChecked(false) }}
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-plan-action"
+                  checked={useUnevenSplit}
+                  onChange={(event) => { setUseUnevenSplit(event.target.checked); setTimingChecked(false) }}
                 />
+                Split my two paychecks differently
               </label>
-            )}
-          </div>
-        )}
-      </section>
+              {useUnevenSplit && (
+                <label className="mt-2 block text-sm text-canvas-text">
+                  Share of transfers from the first paycheck (%)
+                  <input
+                    type="number" min="0" max="100" step="1" required className={`${inputStyle} mt-1 block max-w-28`}
+                    value={firstShare} onChange={(event) => { setFirstShare(event.target.value); setTimingChecked(false) }}
+                  />
+                </label>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <PaydayCheck rentAmount={journeyData.expenseBreakdown?.rent} draft={paydayDraft} result={paydayResult} period={period}
+        onChange={next => {
+          setPaydayDraft(next)
+          if (!confirmed) setTimingChecked(false)
+        }} />
 
       {validAmounts && (
         <section className="divide-y divide-chrome-border rounded-xl border border-chrome-border/70 px-4">
@@ -282,7 +342,10 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
       )}
 
       <div className="space-y-3 px-1">
-        {needsTiming && !ready && (
+        {editing && validAmounts && <p aria-live="polite" className="font-semibold text-canvas-heading">
+          {shortfall ? 'Over budget by ' : 'Extra checking buffer · '}{formatCents(Math.abs(breakdown.bufferCents))}{perPaycheck ? ' per paycheck on average' : ' a month'}
+        </p>}
+        {!ready && (
           <div>
             {cashflow.hasDebtInfo
               ? <button type="button" className={secondary} onClick={onOpenRetirement}>Confirm your current retirement contributions</button>
@@ -291,12 +354,12 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
         )}
         {ready && valid && needsTiming && !confirmed && (
           <label className="flex items-start gap-2 text-sm text-canvas-text">
-            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-plan-action" checked={timingChecked} onChange={(event) => setTimingChecked(event.target.checked)} />
-            I’ve left enough in checking for bills until my next payday.
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-plan-action" disabled={!timingValid} checked={timingChecked} onChange={(event) => setTimingChecked(event.target.checked)} />
+            {paydayResult ? `I’ve left at least ${formatCents(paydayResult.needed)} in checking until my next payday.` : 'I’ve left enough in checking for bills until my next payday.'}
           </label>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          {confirmed ? (
+          {confirmed && onFinish ? <button type="button" className="plan-action" onClick={onFinish}>Done reviewing</button> : confirmed ? (
             <>
               {chooseFocus && <button type="button" className="plan-action w-full sm:w-auto" onClick={onOpenHome}>Choose my focus</button>}
               {deposit && (
@@ -315,7 +378,7 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
               </button>
             </>
           ) : (
-            <button type="submit" className="plan-action w-full disabled:opacity-50 sm:w-auto" disabled={!canConfirm}>Confirm my plan</button>
+            <button type="submit" className="plan-action w-full rounded-full disabled:opacity-50 sm:w-auto" disabled={!canConfirm}>Confirm my plan</button>
           )}
         </div>
       </div>

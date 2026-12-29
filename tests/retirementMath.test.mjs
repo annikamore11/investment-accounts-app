@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 import {
   getAffordabilityNote,
   getContributionSummary,
+  getCombinedSavingsRate,
+  formatMatchTarget,
   getMatchBeforeRothSuggestion,
   getMonthlyDollarsForPercent,
   getPercentForMonthlyDollars,
@@ -140,6 +142,7 @@ test('per-paycheck conversion matches the election someone actually types in', (
 test('clearedEmployer401kFields returns every 401(k) answer, and writes none', () => {
   const fields = clearedEmployer401kFields()
   assert.deepEqual(Object.keys(fields).sort(), [
+    'annualMatchLimitCents', 'bonus401kMode', 'bonus401kPercent',
     'canContributeRothIn401k', 'companyMatch', 'contributingRothIn401k', 'employerMatchTiers',
     'matchAfterTenure', 'userContribution',
   ])
@@ -147,6 +150,47 @@ test('clearedEmployer401kFields returns every 401(k) answer, and writes none', (
   const cleared = { ...base, ...fields }
   assert.equal(getIncomeFigures(cleared).contributionPercent, 0)
   assert.equal(getIncomeFigures(cleared).deductions, 0)
+})
+
+test('the annual employer limit caps only matching dollars and tracks changes to regular pay', () => {
+  const data = { ...base, incomeEntryAmount: 100000, grossMonthlyIncome: 8333, companyMatch: 6,
+    annualMatchLimitCents: 300000, hasBonusIncome: true, annualBonusAmount: 20000 }
+  const match = getContributionSummary(data)
+  assert.equal(match.company, 3)
+  assert.equal(match.fullMatchContribution, 3)
+  assert.equal(match.annualMatchCents, 300000)
+  assert.equal(match.user, 5)
+  assert.equal(match.missingMatch, false)
+  assert.equal(getCombinedSavingsRate(data).combinedTotal, 8)
+  assert.equal(getMoneyFlow(data).net, getMoneyFlow({ ...data, annualMatchLimitCents: null }).net)
+  const lower = getContributionSummary({ ...data, incomeEntryAmount: 40000 })
+  assert.equal(lower.annualMaxMatchCents, 240000)
+  assert.equal(lower.annualMatchCents, 200000)
+  assert.equal(lower.missingMatch, true)
+  assert.equal(getContributionSummary({ ...data, hasEmployer401k: false }).annualLimitCents, null)
+  assert.equal(getContributionSummary({ ...data, companyMatch: 0 }).annualLimitCents, null)
+})
+
+test('partial and tiered matches stop at the cap even partway through a tier', () => {
+  const data = { ...base, incomeEntryAmount: 120000, grossMonthlyIncome: 10000, companyMatch: 4,
+    employerMatchTiers: [{ rate: 100, width: 3 }, { rate: 50, width: 2 }], annualMatchLimitCents: 420000 }
+  const match = getContributionSummary(data)
+  assert.equal(match.fullMatchContribution, 4)
+  assert.equal(match.capturedMatch, 3.5)
+  assert.equal(match.missingMatch, false)
+  assert.equal(getPlannedRetirementContributions(data, getMoneyFlow(data), {}).matchCents, 35000)
+  const partial = getContributionSummary({ ...data, userContribution: 3, annualMatchLimitCents: 200000,
+    employerMatchTiers: [{ rate: 50, width: 8 }] })
+  assert.equal(partial.annualMatchCents, 180000)
+  assert.equal(partial.missingMatch, true)
+  assert.equal(formatMatchTarget(partial.fullMatchContribution), '3.4%')
+})
+
+test('an annual match cap needs a pay amount before claiming the match', () => {
+  const match = getContributionSummary({ hasEmployer401k: true, companyMatch: 4, userContribution: 4, annualMatchLimitCents: 100000 })
+  assert.equal(match.matchKnown, false)
+  assert.equal(match.annualMatchCents, null)
+  assert.equal(match.needsMatchPay, true)
 })
 
 test('the contribution needed for a tiered match can be higher than the amount the employer adds', () => {

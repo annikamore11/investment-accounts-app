@@ -50,9 +50,9 @@ export default function RothInvestingGuide({ journeyData, confirmedPlan, fidelit
       onBack={step ? () => setStep(step - 1) : onBack}
       onNext={last ? () => onDone(result.holdings, purchased) : () => setStep(step + 1)}
       disabled={step === 2 && !!result.error}
-      nextLabel={last ? purchased ? 'Save my holdings' : newAccount ? 'My account is ready' : 'Save my choices' : step === 2 ? 'See how to invest' : 'Continue'}
+      nextLabel={last ? purchased ? 'Save my holdings' : newAccount && onBack ? 'My account is ready' : 'Save my choices' : step === 2 ? 'See how to invest' : 'Continue'}
       secondaryActions={<>
-        {step === 2 && <button type="button" className={walkthroughLink} onClick={() => onDone(null, false)}>{newAccount ? 'Account ready, choose investments later' : 'Choose investments later'}</button>}
+        {step === 2 && <button type="button" className={walkthroughLink} onClick={() => onDone(null, false)}>{newAccount && onBack ? 'Account ready, choose investments later' : 'Choose investments later'}</button>}
         {secondaryActions}
       </>}
     >

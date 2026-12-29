@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { asksAboutGoalInvestments, goalInvestmentFields, getFidelityQuestion, getGoalAccountChoice, getGoalAccountGuide, getGoalSetupOptions, hasFidelityChoice, saveFidelityChoice } from '@/utils/goalAccount'
+import { nextInvestmentPreference, goalTargetSummary, asksAboutGoalInvestments, goalInvestmentFields, getFidelityQuestion, getGoalAccountChoice, getGoalAccountGuide, getGoalSetupOptions, hasFidelityChoice, saveFidelityChoice } from '@/utils/goalAccount'
 import { getFlightPlan } from '@/utils/flightPlan'
 import { getGoalAccountType, isShortTermGoal, needsGoalAccount } from '@/utils/accountSetup'
 
 const data = { hasEmergencyFund: true, existingEmergencyFundType: 'money-market', investmentMethod: 'self-directed' }
+
+test('fund guidance picks up at the missing preference and respects earlier answers', () => {
+  assert.equal(nextInvestmentPreference({}), 'risk')
+  assert.equal(nextInvestmentPreference({ riskTolerance: 8 }), 'strategy')
+  for (const riskTolerance of ['', 0, 11, 'unknown']) {
+    assert.equal(nextInvestmentPreference({ ...data, riskTolerance }), 'risk')
+  }
+  for (const investmentMethod of ['self-directed', 'managed']) {
+    assert.equal(nextInvestmentPreference({ riskTolerance: '5', investmentMethod }), null)
+  }
+})
 
 test('bank savings for a market goal require an explicit decision before setup', () => {
   const plan = { ...data, investingGoals: [{ name: 'Home', approach: 'brokerage' }] }
@@ -35,10 +46,10 @@ test('cash goals, investment accounts and new accounts bypass the bank transfer 
   assert.equal(switched.type, 'cash')
   assert.equal(switched.moveToFidelity, undefined)
   assert.equal(getGoalAccountChoice(market, { ...bank, location: 'brokerage' }).status, 'ready')
-  const other = getGoalAccountChoice({ ...market, goalAccountSetup: pending }, { hasAccount: false, provider: 'other' })
+  const other = getGoalAccountChoice({ ...market, goalAccountSetup: pending }, { hasAccount: false, provider: 'other', addWalkthrough: true })
   assert.equal(other.moveToFidelity, undefined)
   assert.equal(other.location, 'undecided')
-  assert.equal(other.provider, 'other')
+  assert.equal(other.provider, 'fidelity')
 })
 
 test('SPAXX alone leaves the brokerage question unanswered until the user confirms', () => {
@@ -186,4 +197,21 @@ test('an investment plan only becomes a holding on confirmation and stays with i
   assert.deepEqual(existing.investments.holdings, choices)
   const changed = getGoalAccountChoice(logged, { hasAccount: true, location: 'fidelity' })
   assert.equal(changed.investments, undefined)
+})
+
+test('monthly savings targets use only the remaining amount and explain the goal date', () => {
+  const goal = { amount: '24000', savedCents: 240000, timeframe: '4' }
+  const result = goalTargetSummary(goal)
+  assert.equal(result.value, '$450')
+  assert.match(result.explanation, /\$24,000 in 4 years/)
+  assert.match(goalTargetSummary({ ...goal, timeframe: '1' }).explanation, /in 1 year,/)
+  for (const timeframe of ['none', '<1']) {
+    const flexible = goalTargetSummary({ ...goal, timeframe })
+    assert.equal(flexible.label, 'Total savings goal')
+    assert.equal(flexible.value, '$24,000')
+  }
+  const reached = goalTargetSummary({ ...goal, savedCents: 3000000 })
+  assert.equal(reached.label, 'Goal reached')
+  assert.equal(reached.value, '$24,000')
+  assert.equal(goalTargetSummary({ ...goal, amount: '' }).value, '—')
 })

@@ -14,20 +14,18 @@ function buildSteps(data) {
 
   return [
     {
-      title: 'Check what your cash could earn',
+      title: 'Decide how much cash to keep nearby',
       instructions: [
-        moving
-          ? 'Find the annual percentage yield (APY) for your current account in your bank app or on your statement.'
-          : 'Check the annual percentage yield (APY) on a high-yield savings account for comparison.',
-        'Compare it with the current 7-day yield for SPAXX to see how much more your savings could earn.',
+        'Leave enough in checking for bills due before your next paycheck.',
+        'Keep money for urgent expenses somewhere you can access it immediately, even on weekends.',
       ],
-      link: 'https://www.fidelity.com/page/manage-cash-rising-costs',
-      linkText: 'Check the current SPAXX yield at Fidelity',
+      link: 'https://www.fidelity.com/spend-save/faqs-cash-management-account',
+      linkText: 'How Fidelity holds cash',
       note: (
         <>
           <span className="[&_button]:text-plan-action">
-            <GlossaryTerm term="SPAXX">Fidelity Government Money Market Fund. Its 7-day yield shows what a week’s earnings would look like over a year at the same rate.</GlossaryTerm>
-          </span> can help your savings earn more. You can transfer available cash back to your bank in as little as one business day. Most transfers take 1–3 business days.
+            <GlossaryTerm term="SPAXX">Fidelity Government Money Market Fund. This fund has no FDIC insurance.</GlossaryTerm>
+          </span> is one option for the rest of your emergency savings. Transfers back to your bank can take time.
         </>
       ),
     },

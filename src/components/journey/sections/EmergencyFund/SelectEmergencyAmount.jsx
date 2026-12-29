@@ -29,7 +29,7 @@ const SelectEmergencyAmount = ({ journeyData, updateJourneyData, nextStep, prevS
   }
 
   return (
-    <StepContainer
+    <StepContainer preview={{ emergencyFundGoal: goal }}
       title="Your savings goal"
       subtitle="A common goal is 3–6 months of expenses so you can keep paying bills if your income stops. If your pay varies, a larger fund can give you more time."
       isExiting={isExiting}

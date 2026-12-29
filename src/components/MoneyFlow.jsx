@@ -128,7 +128,7 @@ export const MoneyFlow = ({ journeyData, perPaycheck = false, paycheckPlan }) =>
   const {
     gross, net, tax, deductions, contributionPercent, isRoth,
     expenses, debtMinPayments, iraMonthly, iraPercent, leftover, freeToInvest,
-    paychecksPerMonth,
+    bonusMonthly, paychecksPerMonth,
   } = cashflow
   const withheld = cashflow.taxesWithheld
 
@@ -137,6 +137,17 @@ export const MoneyFlow = ({ journeyData, perPaycheck = false, paycheckPlan }) =>
   // invest", so showing both would be the same number twice.
   const hasIra = iraMonthly > 0
   const shortfallLabel = perPaycheck ? 'Short per paycheck' : 'Short each month'
+  // Bonus and commission never change "Left over" or "Free to invest" —
+  // those stay sized on pay that repeats — but when regular pay alone
+  // doesn't cover costs, a caption says whether the average bonus and
+  // commission already on record closes that gap, instead of leaving
+  // someone who relies on it staring at a shortfall that isn't the real
+  // story.
+  const shortfallCaption = leftover < 0 && bonusMonthly > 0
+    ? (leftover + bonusMonthly >= 0
+        ? `Estimated bonus and commission take-home (${money(bonusMonthly)}/mo on average) covers this.`
+        : `Estimated bonus and commission take-home narrows the gap to ${money(Math.abs(leftover + bonusMonthly))}/mo.`)
+    : undefined
 
   const payroll = (
     <>
@@ -197,7 +208,7 @@ export const MoneyFlow = ({ journeyData, perPaycheck = false, paycheckPlan }) =>
 
       {hasIra ? (
         <>
-          <FlowRow label="Left over" amount={per(leftover)} kind="subtotal" />
+          <FlowRow label="Left over" caption={shortfallCaption} amount={per(leftover)} kind="subtotal" />
           <FlowRow
             label="Roth IRA"
             caption={`${iraPercent}% of your pay, paid out of your take-home`}
@@ -212,6 +223,7 @@ export const MoneyFlow = ({ journeyData, perPaycheck = false, paycheckPlan }) =>
       ) : (
         <FlowRow
           label={leftover < 0 ? shortfallLabel : 'Free to save and invest'}
+          caption={shortfallCaption}
           amount={per(leftover)}
           kind="total"
         />

@@ -8,9 +8,9 @@ import { api } from '../../convex/_generated/api'
 import { useAuth } from '@/context/AuthContext'
 import { useChrome } from '@/context/ChromeContext'
 import { saveJourneyToDatabase, deleteJourneyFromDatabase } from '@/utils/JourneyStorage'
-import { getAccountSetupAction, hasRothIraAnswer, needsEmergencyAccount, needsRetirementAccount, needsWorkplace401kSetup } from '@/utils/accountSetup'
+import { getAccountSetupAction, hasRothIraAnswer, needsRetirementAccount, needsWorkplace401kSetup } from '@/utils/accountSetup'
 import { readGuestJourney, writeGuestJourney, clearGuestJourney } from '@/utils/guestJourney'
-import { emergencyFundNeedsFidelityMove, getFlightPlan, TOPIC_LABELS } from '@/utils/flightPlan'
+import { getFlightPlan, TOPIC_LABELS } from '@/utils/flightPlan'
 import { SECTION_CONFIGS, INITIAL_JOURNEY_DATA } from './journey/sections'
 import {
   KEYSTONE_SECTION_ID,
@@ -28,6 +28,11 @@ import { getBudgetCashflow, getIncomeChangeNotice, getIncomeFiguresSnapshot } fr
 import { getDashboardValues, previousDashboardValues } from '@/utils/dashboardMetrics'
 import AppSidebar, { useSidebarPin } from './AppSidebar'
 import SectionFlow from './SectionFlow'
+import GuidedPlan from './GuidedPlan'
+import GuidedHome from './GuidedHome'
+import { getActionPlan } from '@/utils/actionPlan'
+import ActionPlan from './ActionPlan'
+import { guidedChecklist, INTRO, resumeGuidedPlan } from '@/utils/guidedPlan'
 import SectionUnlockReveal from './SectionUnlockReveal'
 import { ProfileBar } from './user/AccountMenu'
 import NotificationsBell from './NotificationsBell'
@@ -42,10 +47,8 @@ import RetirementTopicPage from './RetirementTopicPage'
 import InvestingTopicPage from './InvestingTopicPage'
 import AutomationPage from './AutomationPage'
 import GlossaryPage from './GlossaryPage'
+import ResourcesPage from './ResourcesPage'
 
-// The four persistent topic pages — reachable from the sidebar at any
-// time, but each shows LockedTopicPage instead of its real content until
-// its own section of Set Up is actually done (see sectionComplete below).
 const TOPIC_PAGES = {
   budget: BudgetTopicPage,
   emergencyFund: EmergencyFundTopicPage,
@@ -131,20 +134,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
   // components the journey itself shows inline; opened from here instead,
   // once there's a real plan to act on.
   const [activeGuide, setActiveGuide] = useState(null)
-  // Which topic page is showing instead of the main Dashboard view, if
-  // any — set from the sidebar's always-available topic items (see
-  // TOPIC_PAGES above).
-  // The sidebar's topic items navigate here with `?topic=` when clicked
-  // from a separate page — /account, which mounts the same rail and has no
-  // local state here to set directly. Read once at mount, since a fresh
-  // route to "/" remounts this component anyway. Every destination the
-  // rail offers is accepted, not just the four topic pages: Automation and
-  // the glossary are rows in it too, and silently dropping them landed
-  // people on the dashboard instead of the row they clicked.
-  const [activeTopic, setActiveTopic] = useState(() => {
-    const topic = searchParams.get('topic')
-    return topic && (TOPIC_PAGES[topic] || topic === 'automation' || topic === 'glossary') ? topic : null
-  })
+  const [completedChapter, setCompletedChapter] = useState(null)
+  const [homeView, setHomeView] = useState(() => searchParams.get('start') === 'plan' || searchParams.get('topic') === 'answers' ? 'overview' : null)
+  // Account settings links to the same destinations using ?topic=.
   const saved = journeyDataOverride || { ...INITIAL_JOURNEY_DATA, ...savedJourney }
   // Progress recorded before onboarding was split by section points at
   // step positions that have moved. Rebuild it from the answers, which
@@ -152,20 +144,33 @@ function AppHome({ user, savedJourney, persist, reset }) {
   // next write persists it.
   const journeyData = hasLegacyProgress(saved) ? { ...saved, ...rebuildProgressFromAnswers(saved) } : saved
 
-  const [activeSection, setActiveSection] = useState(() => {
-    if (activeTopic || searchParams.get('start') !== 'budget') return null
-    const budget = getSectionState(KEYSTONE_SECTION_ID, journeyData)
-    return budget.done ? null : { id: KEYSTONE_SECTION_ID, startStep: budget.resumeStep }
+  const sectionStates = getAllSectionStates(journeyData)
+  const checklist = guidedChecklist(journeyData, sectionStates)
+  const onboardingComplete = checklist.every(item => item.done)
+  const [activeTopic, setActiveTopic] = useState(() => {
+    const topic = searchParams.get('topic')
+    if (topic === 'glossary') return topic
+    return onboardingComplete && (TOPIC_PAGES[topic] || topic === 'automation' || topic === 'actions' || topic === 'resources') ? topic : null
   })
 
-  // Consume the landing page shortcut once so a refresh after leaving the
-  // questions returns to the dashboard.
+  const [activeSection, setActiveSection] = useState(() => {
+    const start = searchParams.get('start')
+    if (activeTopic || start !== 'budget') return null
+    if (!journeyData.guidedPlan && checklist[0].done) return null
+    const cursor = resumeGuidedPlan(journeyData, sectionStates)
+    return cursor && { ...cursor, guided: true }
+  })
+
+  // Consume one-time shortcuts and discard blocked links so they cannot
+  // unexpectedly open a topic on refresh after onboarding.
   useEffect(() => {
-    if (searchParams.get('start') !== 'budget') return
+    const blocked = !onboardingComplete && searchParams.has('topic') && searchParams.get('topic') !== 'glossary'
+    if (!blocked && !['budget', 'plan'].includes(searchParams.get('start'))) return
     const url = new URL(window.location.href)
+    if (blocked) url.searchParams.delete('topic')
     url.searchParams.delete('start')
     window.history.replaceState(null, '', url)
-  }, [searchParams])
+  }, [searchParams, onboardingComplete])
 
   const [topicView, setTopicView] = useState(null)
   // Set when a section finishes and there's something to celebrate.
@@ -288,15 +293,14 @@ function AppHome({ user, savedJourney, persist, reset }) {
     toTop()
   }
 
-  const reviewSectionAnswer = (sectionId, stepIndex) => openSectionFlow(sectionId, stepIndex, { reviewing: true })
+  const reviewSectionAnswer = (sectionId, stepIndex, { returnHome = false } = {}) => openSectionFlow(sectionId, stepIndex, { reviewing: true, returnHome })
 
-  // Clicking a section in the sidebar: its questions while it still has
-  // unanswered ones, its page once it hasn't. Same destination, two
-  // states — which is the point of the restructure.
   const handleGoToTopic = (topicId, view = null) => {
+    setCompletedChapter(null)
+    setHomeView(topicId === 'answers' ? 'overview' : null)
     setActiveGuide(null)
     setActiveSection(null)
-    setActiveTopic(topicId)
+    setActiveTopic(topicId === 'answers' ? null : topicId)
     setTopicView(view)
     toTop()
   }
@@ -334,6 +338,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
       handleGoToTopic('retirement', 'workplace-401k')
       return
     }
+    if (guideId === 'fidelity-plan') handleGoToTopic(null)
     setActiveGuide(guideId)
     mainContentRef.current?.scrollTo({ top: 0 })
   }
@@ -355,17 +360,19 @@ function AppHome({ user, savedJourney, persist, reset }) {
     setWriteFailure(null)
     latestJourneyData.current = INITIAL_JOURNEY_DATA
     setJourneyDataOverride(INITIAL_JOURNEY_DATA)
+    setHomeView(null)
+    setCompletedChapter(null)
     setActiveTopic(null)
     setActiveSection(null)
+    setActiveGuide(null)
     setTopicView(null)
     setShowResetConfirm(false)
   }
 
-  const sectionStates = getAllSectionStates(journeyData)
   const { cashflow, retirementKnown, confirmedPlan } = getPaycheckPlanState(journeyData, sectionStates)
   // Take-home and gross are worked out live from whichever figure the
   // person gave us, so an answer in a later section can move one of them.
-  // This is non-null while a move hasn't been acknowledged — see
+  // This is non-null until the comparison has been viewed — see
   // getIncomeChangeNotice in utils/budgetMath.js.
   const incomeNotice = getIncomeChangeNotice(journeyData)
   const acknowledgeIncomeChange = () =>
@@ -379,9 +386,10 @@ function AppHome({ user, savedJourney, persist, reset }) {
     ...(incomeNotice
       ? [{
           id: 'income-changed',
-          title: 'Your pay figures changed',
-          note: SECTION_META[KEYSTONE_SECTION_ID].label,
-          sectionId: KEYSTONE_SECTION_ID,
+          title: 'Review your budget changes',
+          note: 'See the before and after amounts',
+          sectionId: 'budget',
+          view: 'pay',
         }]
       : []),
     ...sectionStates.flatMap((state) => {
@@ -409,8 +417,6 @@ function AppHome({ user, savedJourney, persist, reset }) {
     }),
   ]
 
-  const firstName = user?.displayName?.split(/\s+/)[0] || user?.username
-
   // Nobody's answered anything yet — the dashboard shouldn't pretend to
   // have a Flight Path to show, just a single clear way to start one.
   const setupStarted = totalSettled > 0
@@ -426,11 +432,50 @@ function AppHome({ user, savedJourney, persist, reset }) {
     includeWorkplace: false,
   }) : null
 
+  const actionPlan = getActionPlan(journeyData, confirmedPlan)
+  const openAction = step => handleGoToTopic('actions', step)
+  const finishAction = step => {
+    handleGoToTopic(null)
+    setCompletedChapter(step)
+  }
+
+  const guided = activeSection?.guided
+  const showOverview = !onboardingComplete || homeView === 'overview'
+  const onOverview = showOverview && !activeSection && !activeTopic && !activeGuide && !unlockReveal
+  const goGuided = (id, step, options = {}) => {
+    setCompletedChapter(null)
+    setHomeView(null)
+    const review = guided && activeSection.id === id ? activeSection.review : checklist.find(item => item.id === id)?.done
+    const cursor = { id, step, ...(options.returnTo ? { returnTo: options.returnTo } : {}) }
+    updateJourneyData('guidedPlan', cursor)
+    setActiveSection({ ...cursor, guided: true, review })
+    setActiveTopic(null)
+    setActiveGuide(null)
+    setTopicView(null)
+    toTop()
+  }
+  const finishGuided = (id, fields = {}) => {
+    const updated = { ...journeyData, ...fields }
+    const items = guidedChecklist(updated, sectionStates)
+    const next = items.find(item => !item.done)
+    updateJourneyData({ ...fields, guidedPlan: next?.cursor ?? null })
+    handleGoToTopic(next ? 'answers' : null)
+    if (!activeSection.review) setCompletedChapter(id)
+  }
+  const startSetup = (id, index, options) => {
+    if (options?.replay || !nextSection && !journeyData.guidedPlan) {
+      openSectionFlow(id, index, options)
+      return
+    }
+    const section = sectionStates.find(item => item.id === id)
+    goGuided(id, section.steps[index ?? section.resumeStep].name)
+  }
+
   const openFocusAction = ({ topic, step, assessment, view }) => {
     const section = sectionStates.find(({ id }) => id === topic)
     const index = step ? (section?.steps.findIndex(({ name }) => name === step) ?? -1) : -1
     if (section?.unlocked && assessment) {
-      openSectionFlow(topic, null, { returnHome: true })
+      startSetup(topic)
     } else if (section?.unlocked && index >= 0) {
       openSectionFlow(topic, index, { reviewing: true, returnHome: true })
     } else {
@@ -445,13 +490,6 @@ function AppHome({ user, savedJourney, persist, reset }) {
       const next = sectionStates[sectionStates.findIndex(({ id }) => id === sectionId) + 1]
       if (next) openSectionFlow(next.id, 0, { replay: 'all' })
       else handleGoToTopic(null)
-      return
-    }
-    // Return from the walkthrough to the original account for explicit confirmation.
-    if (sectionId === 'emergencyFund' && (!activeSection.reviewing || activeSection.stepName === 'What you have now')
-      && (needsEmergencyAccount(settled) || emergencyFundNeedsFidelityMove(settled))) {
-      handleGoToTopic('emergencyFund', 'account')
-      showGuide('fidelity-setup')
       return
     }
     if (activeSection.reviewing) {
@@ -498,7 +536,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
     toTop()
   }
   return (
-    <div className={`journey-theme plan-shell plan-readable ${activeSection || activeGuide || unlockReveal ? 'journey-background' : 'plan-background'} relative isolate grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[auto_minmax(0,1fr)]`}>
+    <div className={`journey-theme plan-shell plan-readable ${guided ? 'guided-shell' : activeSection || activeGuide || unlockReveal ? 'journey-background' : 'plan-background'} relative isolate grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden md:grid-cols-[auto_minmax(0,1fr)]`}>
       {showResetConfirm && (
         <ResetConfirmModal
           onCancel={() => setShowResetConfirm(false)}
@@ -517,10 +555,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
       )}
 
       <AppSidebar
-        currentSection={activeSection?.id || activeTopic || 'dashboard'}
-        automationUnlocked={!!confirmedPlan}
+        currentSection={onOverview || guided ? 'answers' : activeSection?.id || activeTopic || 'dashboard'}
+        settingsOnly={!onboardingComplete}
         sectionStates={sectionStates}
-        figuresChangedSectionId={incomeNotice ? KEYSTONE_SECTION_ID : null}
         onStartOver={() => setShowResetConfirm(true)}
         user={user}
         isOpen={isSidebarOpen}
@@ -533,25 +570,25 @@ function AppHome({ user, savedJourney, persist, reset }) {
           through its full height. Only the compact desktop profile floats. */}
       <div className="row-span-2 min-h-0 min-w-0 max-md:pb-[calc(4rem+env(safe-area-inset-bottom))]">
         <div ref={mainContentRef} className="h-full scroll-pt-21 overflow-y-auto overscroll-contain">
-          {user ? (
+          {guided ? null : user ? (
             <ProfileBar user={user}>
-              <NotificationsBell items={notifications} onSelect={(sectionId) => handleGoToTopic(sectionId)} />
+              {onboardingComplete && !onOverview && <NotificationsBell items={notifications} onSelect={handleGoToTopic} />}
             </ProfileBar>
           ) : (
             <div className="plan-type @container relative z-30 mx-4 flex items-center justify-end gap-2 bg-transparent pt-4 pb-6 sm:mx-6">
               <button type="button" aria-label="Monjoy home" onClick={() => handleGoToTopic(null)} className="mr-auto grid min-h-11 min-w-8 place-items-center md:hidden">
                 <Image src="/assets/logo/Sprout2.svg" alt="" width={30} height={30} className="brand-logo" />
               </button>
-              <GuestSaveBanner saved={setupStarted && !writeFailure} />
-              {setupStarted && <NotificationsBell items={notifications} onSelect={(sectionId) => handleGoToTopic(sectionId)} />}
+              <GuestSaveBanner />
+              {setupStarted && onboardingComplete && !onOverview && <NotificationsBell items={notifications} onSelect={handleGoToTopic} />}
             </div>
           )}
 
-          <div className="mx-auto max-w-5xl px-4 pt-1 pb-16 sm:px-6 md:px-8">
+          <div className={guided ? 'mx-auto max-w-[1160px] px-5 pt-4 pb-16 sm:px-8 lg:px-12 lg:pt-7' : 'mx-auto max-w-5xl px-4 pt-1 pb-16 sm:px-6 md:px-8'}>
             {(() => {
               // The unlock screen owns the whole content area for a beat —
               // it's the one moment in the product worth stopping for.
-              if (unlockReveal) {
+              if (unlockReveal && onboardingComplete) {
                 return (
                   <SectionUnlockReveal
                     sectionLabel={SECTION_META[unlockReveal.sectionId].label}
@@ -564,7 +601,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
 
               // A guide takes over the content area but keeps the sidebar
               // and reads as a page of whichever topic opened it.
-              if (activeGuide) {
+              if (activeGuide && onboardingComplete) {
                 return (
                   <GuidePage
                     guide={activeGuide}
@@ -576,6 +613,27 @@ function AppHome({ user, savedJourney, persist, reset }) {
                 )
               }
 
+              if (guided) {
+                return (
+                  <GuidedPlan
+                    key={activeSection.id + ':' + activeSection.step}
+                    cursor={activeSection} sections={sectionStates}
+                    {...{ journeyData, cashflow, retirementKnown, plan }}
+                    onUpdate={updateJourneyData} go={goGuided}
+                    leave={() => handleGoToTopic('answers')} finish={finishGuided}
+                  />
+                )
+              }
+
+              if (showOverview && activeTopic !== 'glossary' && !activeSection) {
+                return (
+                  <GuidedHome
+                    data={journeyData} items={checklist} completed={completedChapter}
+                    onOpen={cursor => onboardingComplete ? goGuided(cursor.id, INTRO) : goGuided(cursor.id, cursor.step, cursor)}
+                    onDashboard={() => handleGoToTopic(null)}
+                  />
+                )
+              }
               // A section's questions, in the same shell as everything
               // else — no separate wizard to navigate to and back from.
               if (activeSection) {
@@ -600,24 +658,42 @@ function AppHome({ user, savedJourney, persist, reset }) {
                 )
               }
 
+              if (activeTopic === 'actions') {
+                const target = topicView
+                const step = actionPlan.steps.find(item => item.id === target)
+                const available = step?.done || actionPlan.steps[actionPlan.current]?.id === target || (target === 'automation' && confirmedPlan)
+                return (
+                  <ActionPlan key={target || 'list'} plan={actionPlan} step={available ? target : null}
+                    {...{ journeyData, cashflow, retirementKnown, confirmedPlan }}
+                    budget={sectionStates.find(item => item.id === 'budget')}
+                    onOpen={openAction} onExit={() => handleGoToTopic(null)} onFinish={() => finishAction(target)}
+                    onUpdate={updateJourneyData} onTopic={handleGoToTopic} onEdit={reviewSectionAnswer} />
+                )
+              }
+
               if (activeTopic === 'automation') {
                 return (
                   <AutomationPage
                     onUpdate={updateJourneyData}
                     {...{ journeyData, cashflow, confirmedPlan, pendingAccountSetup }}
+                    onOpenSchedule={() => openAction('automation')}
                     onGoToTopic={handleGoToTopic}
                     onOpenBudget={budgetReady ? undefined : () => openSectionFlow(KEYSTONE_SECTION_ID)}
                   />
                 )
               }
 
-              // A reference page, not a section: it reads nothing from the
-              // journey and never has questions on it, so it skips the
-              // locked/unlocked handling the topic pages below need.
+              if (activeTopic === 'resources') {
+                return <ResourcesPage view={topicView} onOpen={view => handleGoToTopic('resources', view)} />
+              }
+
               if (activeTopic === 'glossary') {
-                // topicView carries the term asked for, if any — a section's
-                // "Words on this page" sends one, the sidebar sends none.
-                return <GlossaryPage focusTermId={topicView} />
+                return <>
+                  <button type="button" className="guide-link" onClick={() => handleGoToTopic(onboardingComplete ? 'resources' : null)}>
+                    {onboardingComplete ? 'Back to Resources' : 'Back to overview'}
+                  </button>
+                  <GlossaryPage focusTermId={topicView} />
+                </>
               }
 
               const TopicPage = activeTopic && TOPIC_PAGES[activeTopic]
@@ -651,7 +727,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
                     viewId={topicView}
                     onChangeView={(view) => { setTopicView(view); toTop() }}
                     sectionState={sectionStates.find((state) => state.id === activeTopic)}
-                    onStartSetup={(stepIndex) => openSectionFlow(activeTopic, stepIndex)}
+                    onStartSetup={(stepIndex) => startSetup(activeTopic, stepIndex)}
                     onRedoSetup={() => openSectionFlow(activeTopic, 0, { replay: 'section' })}
                     onReviewStep={(stepIndex) => reviewSectionAnswer(activeTopic, stepIndex)}
                     incomeNotice={incomeNotice}
@@ -677,17 +753,15 @@ function AppHome({ user, savedJourney, persist, reset }) {
               }
               return (
                 <FlightPlanDashboard
-                  firstName={firstName}
+                  incomeNotice={incomeNotice}
+                  actionPlan={actionPlan} confirmedPlan={confirmedPlan} onAction={openAction} recent={completedChapter}
                   isGuest={!user}
                   plan={plan}
                   journeyData={journeyData}
-                  setupStarted={setupStarted}
                   sectionStates={sectionStates}
-                  nextSection={nextSection}
                   sectionComplete={sectionComplete}
                   cashflow={cashflow}
                   retirementKnown={retirementKnown}
-                  onStartSection={openSectionFlow}
                   onReviewStep={reviewSectionAnswer}
                   onGoToTopic={handleGoToTopic}
                   budgetReady={budgetReady}

@@ -8,6 +8,16 @@ const account = readFileSync('src/components/user/AccountSettings.jsx', 'utf8')
 
 const shells = [['Home.jsx', home], ['AccountSettings.jsx', account]]
 
+test('both menus share the snapshot, action plan and resources, with topic links on completed Home', () => {
+  const sections = sidebar.slice(sidebar.indexOf('const SECTIONS'), sidebar.indexOf('const MOBILE_NAV_ITEMS'))
+  assert.deepEqual([...sections.matchAll(/id: '([^']+)'/g)].map(match => match[1]), ['answers', 'actions', 'resources'])
+  assert.match(sidebar, /const MOBILE_NAV_ITEMS = \[[^\]]*\.\.\.SECTIONS/)
+  assert.match(sidebar, /SECTIONS\.map\(/)
+  const dashboard = readFileSync('src/components/FlightPlanDashboard.jsx', 'utf8')
+  assert.match(dashboard, /<SectionDashboards [^>]*schedules=\{complete \? actionPlan.schedules : null\}/)
+  assert.match(home, /activeTopic === 'resources'/)
+})
+
 test('Settings toggles on activation and stays open when pointer or focus leaves', () => {
   const row = sidebar.slice(sidebar.indexOf('const SettingsRow'), sidebar.indexOf('const SettingsPanel'))
   assert.match(row, /onClick=\{onToggle\}/)

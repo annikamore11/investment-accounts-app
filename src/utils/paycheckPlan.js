@@ -1,5 +1,6 @@
 import { getGoalTimeline } from '@/utils/accountSetup'
 import { getBudgetCashflow } from '@/utils/budgetMath'
+import { getCombinedSavingsRate, RETIREMENT_GOAL_PERCENT } from '@/utils/retirementMath'
 
 export const EXTRA_PAYCHECK_BUCKETS = [
   { id: 'retirement', label: 'Extra retirement savings' },
@@ -81,6 +82,50 @@ export function getPaycheckDraft(data, cashflow) {
   if (!change?.followedTarget || !Number.isSafeInteger(change.targetCents)) return amounts
   const updated = { ...amounts, goal: change.targetCents }
   return getTakeHomeBreakdown(cashflow, updated).bufferCents >= 0 ? updated : amounts
+}
+
+// Priorities and the first paycheck draft use the same thresholds. Respect a
+// smaller custom emergency target even when it is below three months.
+export function getPaycheckPriorities(data, flow, retirementKnown) {
+  const monthlyCosts = Math.round(flow.expenses * 100) + Math.round(flow.debtMinPayments * 100)
+  const balance = data.emergencyFundCurrentAmount
+  const saved = balance == null || balance === '' ? null : Math.round(Number(balance) * 100)
+  const target = Math.round(Number(data.emergencyFundGoal) * 100) || 3 * monthlyCosts
+  const emergency = saved == null ? null : Math.max(0, target - saved)
+  const rate = retirementKnown && flow.gross > 0 ? getCombinedSavingsRate(data).combinedTotal : null
+  const goal = data.investingGoals?.[0]
+  const { remainingCents, monthlyTarget } = getGoalTimeline(goal)
+  const goalCap = goal?.name?.trim() ? Math.min(remainingCents ?? Infinity, monthlyTarget == null ? Infinity : monthlyTarget * 100) : 0
+  const retirement = rate == null ? 0 : Math.max(0, Math.round(flow.gross * (RETIREMENT_GOAL_PERCENT - rate)))
+  const caps = { emergency: emergency ?? 0, retirement, goal: goalCap }
+  let suggested = 'mix'
+  if (flow.status !== 'surplus' || !flow.hasDebtInfo || rate == null || saved == null) suggested = 'hold'
+  else if (emergency > 0 && saved < 3 * monthlyCosts) suggested = 'emergency'
+  else if (rate < 10) suggested = 'retirement'
+  return { saved, target, monthlyCosts, rate, caps, suggested }
+}
+
+export function getPrioritySplit(availableCents, kind, { caps, suggested }) {
+  const primary = kind === 'security' ? 'emergency' : kind
+  const focus = primary === 'retirement' || caps[primary] ? primary : suggested
+  if (focus === 'hold') return { emergency: 0, retirement: 0, goal: 0 }
+  const amounts = getExampleSplit(availableCents, focus, caps.emergency > 0, caps.goal > 0)
+  const active = Object.keys(caps).filter(id => caps[id] > 0)
+  for (const id of Object.keys(amounts)) {
+    if (focus === 'mix' && active.length) {
+      // Leave at least 10% in checking, and never put more than 60% in one bucket.
+      amounts[id] = Math.floor(Math.max(0, availableCents) * Math.min(60, 90 / active.length) / 100)
+    }
+    if (id !== 'retirement' || primary !== 'retirement') amounts[id] = Math.min(amounts[id], caps[id])
+  }
+  return amounts
+}
+
+export function getFocusedPaycheckDraft(data, flow, ready) {
+  const draft = getPaycheckDraft(data, flow)
+  if (!data.planFocus?.kind || data.paycheckPlan || !ready || flow.status !== 'surplus') return draft
+  const priorities = getPaycheckPriorities(data, flow, ready)
+  return { ...draft, ...getPrioritySplit(flow.availableCents, data.planFocus.kind, priorities) }
 }
 
 export function getExampleSplit(availableCents, primary, includeEmergency, includeGoal) {

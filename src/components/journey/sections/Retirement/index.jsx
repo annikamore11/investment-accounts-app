@@ -1,6 +1,6 @@
 import OtherRetirementAccountCheck from './OtherRetirementAccountCheck'
+import RetirementSavings from './RetirementSavings'
 import Has401kMatch from './Has401kMatch'
-import RetirementInstitutionsCheck from './RetirementInstitutionsCheck'
 import RothInvestmentCheck from './RothInvestmentCheck'
 import { hasRothIraAnswer } from '@/utils/accountSetup'
 import { asksAboutRothInvestments, rothInvestmentAnswer } from '@/utils/retirementInvestments'
@@ -11,11 +11,19 @@ export const retirementConfig = {
   multipleSteps: true,
 
   getSteps: (journeyData) => [
-    // Asked of everyone, 401(k) or not — the 15% savings goal is computed
-    // across all retirement accounts combined, so whether they're already
-    // saving in a Roth IRA elsewhere shapes the whole recommendation.
+    // Index 0 previously recorded both the optional balance and the Roth IRA.
+    // Reserve a new index for the balance so existing answers keep their IDs.
+    {
+      name: 'Retirement savings',
+      progressIndex: 4,
+      updateLabel: 'Update retirement balance',
+      Component: RetirementSavings,
+      isAnswered: d => d.retirementBalanceCents != null || hasRothIraAnswer(d),
+      previouslyAnswered: d => d.completedSteps?.retirement?.includes(0) && hasRothIraAnswer(d),
+    },
     {
       name: 'Other retirement savings',
+      progressIndex: 0,
       updateLabel: 'Update Roth IRA savings',
       Component: OtherRetirementAccountCheck,
       isAnswered: hasRothIraAnswer,
@@ -26,6 +34,7 @@ export const retirementConfig = {
     ...(journeyData.hasEmployer401k === true
       ? [{
           name: '401(k) details',
+          progressIndex: 1,
           updateLabel: 'Update 401(k) details',
           Component: Has401kMatch,
           isAnswered: (d) => d.userContribution !== '' && d.userContribution !== undefined,
@@ -33,22 +42,11 @@ export const retirementConfig = {
           skipNote: 'Match terms live in your plan documents or benefits portal. Skip for now and we\u2019ll keep \u201cclaim your match\u201d on your path as a reminder to come back to it.',
         }]
       : []),
-    // Nothing to ask if there's neither a 401(k) nor an outside Roth IRA.
-    ...(journeyData.hasEmployer401k === true || journeyData.contributesToOtherRetirementAccount === true
-      ? [{
-          name: 'Where your accounts live',
-          updateLabel: 'Update account providers',
-          Component: RetirementInstitutionsCheck,
-          isAnswered: (d) => (d.hasEmployer401k !== true || !!d.retirement401kInstitution)
-            && (d.contributesToOtherRetirementAccount !== true || !!d.rothIraInstitution),
-          skippable: true,
-          skipNote: 'You can update your providers later from Retirement.',
-        }]
-      : []),
     // Keep this last so the provider is known and earlier saved step indices stay valid.
     ...(asksAboutRothInvestments(journeyData)
       ? [{
           name: 'Roth IRA investments',
+          progressIndex: journeyData.hasEmployer401k ? 2 : 1,
           updateLabel: 'Update Roth IRA investments',
           Component: RothInvestmentCheck,
           requiresAnswer: true,

@@ -147,6 +147,13 @@ export const CashflowPanel = ({ journeyData, paycheckPlan }) => {
   const outgoingLabel = iraMonthly > 0 ? 'Committed' : 'Bills and debt'
   const scale = Math.max(income, outgoings, 1)
   const overspend = Math.max(0, outgoings - income)
+  // Bonus and commission don't move the bars — the meter compares regular
+  // pay with regular bills — but they're real money a person may already
+  // be counting on to cover the gap, so the note underneath says so
+  // instead of just flashing a shortfall it isn't telling the whole truth about.
+  const bonusMonthly = overspend > 0 ? cashflow.bonusMonthly : 0
+  const overspendAfterBonus = Math.max(0, overspend - bonusMonthly)
+  const coveredByBonus = overspend > 0 && overspendAfterBonus === 0
 
   return (
     <Panel title="Income compared with bills">
@@ -169,6 +176,8 @@ export const CashflowPanel = ({ journeyData, paycheckPlan }) => {
       {overspend > 0 && (
         <p className="mt-3 text-sm text-canvas-text">
           Your monthly commitments exceed your take-home pay by {money(overspend)}.
+          {coveredByBonus && ` Estimated bonus and commission take-home (${money(bonusMonthly)}/mo on average) covers the difference.`}
+          {!coveredByBonus && bonusMonthly > 0 && ` Even with estimated bonus and commission take-home, you're short ${money(overspendAfterBonus)}/mo.`}
         </p>
       )}
     </Panel>
@@ -349,14 +358,13 @@ export const IncomePanel = ({ journeyData, paycheckPlan, onOpenPaycheckPlan }) =
               caption={perMonth > 1 ? `About ${perMonth} paychecks a month` : undefined}
             />
           )}
-          {journeyData.hasBonusIncome === true && (
-            <FactRow
-              label="Annual bonus"
-              value={money(Number(journeyData.annualBonusAmount) || 0)}
-              caption="Your monthly budget and retirement contributions use regular pay only."
-            />
-          )}
-          <FactRow label={withheld ? 'Take-home over a year' : 'Annual pay after tax set-aside'} value={money(takeHome * 12)} />
+          <FactRow label={withheld ? 'Regular annual take-home' : 'Regular annual pay after tax set-aside'} value={money(takeHome * 12)} />
+          {cashflow.bonus.gross > 0 && <>
+            <FactRow label="Annual bonus & commission" value={money(cashflow.bonus.gross)} caption="Before deductions" />
+            <FactRow label="Estimated taxes on extra pay" value={money(cashflow.bonus.tax)} />
+            {cashflow.bonus.contribution > 0 && <FactRow label="401(k) from extra pay" value={money(cashflow.bonus.contribution)} />}
+            <FactRow label="Estimated extra take-home" value={money(cashflow.bonus.net)} caption="Separate from your regular paycheck plan." />
+          </>}
         </dl>
       </details>
     </div>

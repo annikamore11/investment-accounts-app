@@ -2,13 +2,13 @@
 
 import { ArrowLeftRight, ArrowRight, Landmark, PiggyBank } from 'lucide-react'
 import TopicPageShell, { formatDollars } from './TopicPageShell'
-import TaskCheckbox from './ui/TaskCheckbox'
+import { FidelitySetupPanel } from './FidelitySetup'
 import { FactList, FactRow, Meter, Panel } from './TopicPanels'
 import { getSectionPlan } from '@/utils/sectionPlan'
 import { needsEmergencyAccount } from '@/utils/accountSetup'
 import { emergencyFundNeedsFidelityMove } from '@/utils/flightPlan'
 import FidelityTransfers from './journey/sections/EmergencyFund/FidelityTransfers'
-import { FIDELITY, emergencyAccount, emergencyAccountLabel, hasFidelityEmergencyFund, offerFidelityMove } from './journey/sections/EmergencyFund/accountTypes'
+import { emergencyAccount, emergencyAccountLabel, hasFidelityEmergencyFund, offerFidelityMove } from './journey/sections/EmergencyFund/accountTypes'
 
 // The flightPlan.js tiers that belong to this topic — same tier data the
 // main dashboard uses, just filtered down to the ones relevant here.
@@ -22,22 +22,6 @@ const FundPanel = ({ percent, saved, goal, toGo }) => (
       <FactRow label="Your goal" value={formatDollars(goal)} caption="Three to six months of what you spend in a month" />
       {toGo != null && <FactRow label="Still to save" value={formatDollars(toGo)} caption={toGo === 0 ? 'Goal reached' : undefined} />}
     </FactList>
-  </Panel>
-)
-
-const OpenAccountCard = ({ isMoving, onOpenGuide, onConfirm, onDefer }) => (
-  <Panel className="plan-priority" title={isMoving ? 'Move your emergency fund to Fidelity' : 'Open your emergency fund account'}>
-    <button
-      type="button"
-      onClick={() => onOpenGuide?.('fidelity-setup')}
-      className="plan-action my-3 w-full sm:w-fit"
-    >
-      Open the Fidelity guide <ArrowRight className="size-4" aria-hidden="true" />
-    </button>
-    <TaskCheckbox onChange={onConfirm} label={isMoving ? "I've moved it to Fidelity" : "I've opened my Fidelity account"} />
-    <button type="button" className="mt-2 min-h-11 px-2 text-sm font-medium text-canvas-muted hover:text-canvas-heading" onClick={onDefer}>
-      {isMoving ? 'Keep my current account' : 'Decide later'}
-    </button>
   </Panel>
 )
 
@@ -59,22 +43,6 @@ const EmergencyFundTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sect
     { label: 'Still to save', value: toGo != null ? formatDollars(toGo) : null, caption: toGo === 0 ? 'Goal reached' : 'To reach your savings goal' },
   ]
 
-  // Opening a Fidelity account doesn't tell us which cash option they selected.
-  const markOpened = () => {
-    onUpdate({
-      hasEmergencyFund: true,
-      existingEmergencyFundInstitution: FIDELITY,
-      existingEmergencyFundType: '',
-      emergencyAccountSetupDeferred: false,
-    })
-    onOpenHome()
-  }
-  const defer = () => {
-    onUpdate('emergencyAccountSetupDeferred', true)
-    onOpenHome()
-  }
-  const markMoved = () => onUpdate({ existingEmergencyFundInstitution: FIDELITY, existingEmergencyFundType: '', moveToFidelity: null })
-
   const needsAccount = journeyData.hasEmergencyFund === false
   const views = [
     {
@@ -87,7 +55,15 @@ const EmergencyFundTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sect
       description: 'Where the money is kept, and the bank you use',
       content: <>
         {(needsAccount || needsMove) && (
-          <OpenAccountCard isMoving={needsMove} onOpenGuide={onOpenGuide} onConfirm={needsMove ? markMoved : markOpened} onDefer={needsMove ? () => onUpdate('moveToFidelity', false) : defer} />
+          <FidelitySetupPanel onOpenGuide={onOpenGuide}
+            onResume={needsAccount && journeyData.emergencyAccountSetupDeferred !== false ? () => onUpdate('emergencyAccountSetupDeferred', false) : null}
+            onDefer={() => {
+              if (needsMove) onUpdate('moveToFidelity', false)
+              else onUpdate('emergencyAccountSetupDeferred', true)
+              onOpenHome()
+            }}
+            deferLabel={needsMove ? 'Keep my current account' : 'Decide later'}
+          />
         )}
         <Panel title="Where you keep your savings" step="What you have now">
           <FactList>

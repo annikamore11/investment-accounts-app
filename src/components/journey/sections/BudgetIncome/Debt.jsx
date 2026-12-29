@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, Plus, Trash2 } from 'lucide-react'
 import StepContainer from '@/components/ui/StepContainer'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
@@ -55,7 +55,7 @@ const Debt = ({ journeyData, updateJourneyData, nextStep, prevStep, reviewing = 
   }
 
   return (
-    <StepContainer
+    <StepContainer preview={{ hasDebt, debts: hasDebt ? validDebts : [] }}
       title="Do you have any debt?"
       subtitle="Include credit cards and loans. Leave out your mortgage."
       isExiting={isExiting}
@@ -74,16 +74,19 @@ const Debt = ({ journeyData, updateJourneyData, nextStep, prevStep, reviewing = 
           {debts.map((debt, index) => (
             <div key={index} className="bg-onboarding-field rounded-xl p-4 border-2 border-primary-300 space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <select
-                  aria-label="Debt type"
-                  value={debt.name}
-                  onChange={(e) => updateDebt(index, 'name', e.target.value)}
-                  className="flex-1 p-2 border-2 border-primary-300 rounded-lg focus:border-accent-green-600 focus:outline-none font-semibold text-primary-900 bg-onboarding-field"
-                >
-                  {DEBT_TYPES.map(type => (
-                    <option key={type} value={type}>{type}</option>
-                  ))}
-                </select>
+                <div className="relative min-w-0 flex-1">
+                  <select
+                    aria-label="Debt type"
+                    value={debt.name}
+                    onChange={(e) => updateDebt(index, 'name', e.target.value)}
+                    className="w-full appearance-none rounded-lg border-2 border-primary-300 bg-onboarding-field py-2 pl-3 pr-10 font-semibold text-primary-900 focus:border-accent-green-600 focus:outline-none"
+                  >
+                    {DEBT_TYPES.map(type => (
+                      <option key={type} value={type}>{type}</option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-primary-700" />
+                </div>
                 {(debts.length > 1 || (reviewing && Number(debt.balance) > 0)) && (
                   <button
                     type="button"

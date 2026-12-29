@@ -15,7 +15,7 @@ export function readGuestJourney() {
 // Internal navigation bookkeeping, not answers — always present with
 // "empty" defaults (0s, []s) that are never === false/null/'', so they'd
 // otherwise always look "answered" to the check below.
-const PROGRESS_META_FIELDS = new Set(['lastStepInSection', 'sectionCompletion', 'completedSteps', 'staleSteps', 'skippedSteps', 'celebratedTierIds', 'keystoneUnlockSeen', 'budgetFiguresSeen', 'previousMetrics'])
+const PROGRESS_META_FIELDS = new Set(['guidedPlan', 'lastStepInSection', 'sectionCompletion', 'completedSteps', 'staleSteps', 'skippedSteps', 'celebratedTierIds', 'keystoneUnlockSeen', 'budgetFiguresSeen', 'previousMetrics'])
 
 // True once the user has actually answered something, not just opened the app
 export function hasAnswers(data) {

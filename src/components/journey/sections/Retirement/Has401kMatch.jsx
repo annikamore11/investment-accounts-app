@@ -9,9 +9,9 @@ import InfoBox from '@/components/ui/InfoBox'
 import GlossaryTerm from '@/components/ui/GlossaryTerm'
 import useStepTransition from '@/hooks/useStepTransition'
 import PercentOrDollarInput, { sanitizePercentText } from './PercentOrDollarInput'
-import { getIncomeFigures, getTaxEstimateOptions } from '@/utils/budgetMath'
-import { getAffordabilityNote, getEmployerMatchPercent } from '@/utils/retirementMath'
-import { estimateNetMonthly } from '@/utils/taxEstimate'
+import { getBonusFigures } from '@/utils/budgetMath'
+import { formatMatchTarget, getContributionSummary, getEmployerMatchPercent } from '@/utils/retirementMath'
+import { formatCents, parseBalanceCents } from '@/utils/paycheckPlan'
 
 const CONTRIBUTES_OPTIONS = [
   { value: true, label: 'Yes' },
@@ -51,86 +51,12 @@ const MatchField = ({ label, value, onChange, placeholder, unit, readOnly = fals
   </label>
 )
 
-const money = (value) => `$${Math.round(value || 0).toLocaleString()}`
-
-// What a contribution actually costs in take-home pay. This is the most
-// useful thing we can tell someone at the moment they pick a percentage,
-// and until now we told them nothing: traditional money comes out before
-// income tax, so putting $300 in costs well under $300 of take-home — the
-// gap is tax they would have paid anyway. Roth money comes out after tax,
-// so it costs the full amount and buys tax-free growth instead.
-const ContributionCost = ({ journeyData, percent, isRoth }) => {
-  const { gross } = getIncomeFigures(journeyData, { contributionPercent: percent, isRoth })
-  if (!(gross > 0) || !(percent > 0)) return null
-
-  const taxOptions = getTaxEstimateOptions(journeyData)
-  const contribution = Math.round(gross * (percent / 100))
-  const payWithout = estimateNetMonthly(gross, { ...taxOptions, preTaxRate: 0, postTaxRate: 0 })
-  const payWith = estimateNetMonthly(gross, {
-    ...taxOptions,
-    preTaxRate: isRoth ? 0 : percent,
-    postTaxRate: isRoth ? percent : 0,
-  })
-  const cost = Math.max(0, payWithout - payWith)
-  const taxSaved = Math.max(0, contribution - cost)
-
-  // Only the *increase* has to come out of money that is currently spare:
-  // whatever they already contribute is already accounted for in their
-  // budget, so charging them for it twice would call a 1% bump
-  // unaffordable for anyone already contributing a lot.
-  const savedPercent = Number(journeyData.userContribution) || 0
-  const payAtSaved = estimateNetMonthly(gross, {
-    ...taxOptions,
-    preTaxRate: journeyData.contributingRothIn401k === true ? 0 : savedPercent,
-    postTaxRate: journeyData.contributingRothIn401k === true ? savedPercent : 0,
-  })
-  const extraCost = Math.max(0, payAtSaved - payWith)
-  const { free, exceedsFree } = getAffordabilityNote(journeyData, extraCost)
-
-  return (
-    <div className="mt-6 animate-fadeIn rounded-xl border-2 border-amber-300 bg-amber-50 p-4">
-      <p className="text-xs font-bold uppercase tracking-wide text-amber-700">What that costs you</p>
-      <div className="mt-3 grid gap-4 text-sm sm:grid-cols-3">
-        <div>
-          <p className="mb-1 text-primary-600">Into your 401(k)</p>
-          <p className="font-bold text-primary-900">{money(contribution)}/mo</p>
-        </div>
-        <div>
-          <p className="mb-1 text-primary-600">Less than pay without the contribution</p>
-          <p className="font-bold text-rust-700">&minus;{money(cost)}/mo</p>
-        </div>
-        <div>
-          <p className="mb-1 text-primary-600">{isRoth ? 'Qualified withdrawals' : 'Estimated income tax deferred'}</p>
-          <p className="font-bold text-accent-green-700">{isRoth ? 'Tax-free' : `${money(taxSaved)}/mo`}</p>
-        </div>
-      </div>
-      <p className="mt-3 text-sm text-primary-700">
-        {isRoth
-          ? `Roth contributions are made after income tax, so the full ${money(contribution)} comes out of your take-home pay. Qualified withdrawals of contributions and earnings are tax-free.`
-          : `Because traditional contributions come out before income tax, putting ${money(contribution)} a month in only costs you ${money(cost)} of take-home pay. The ${money(taxSaved)} difference is tax you would have paid anyway.`}
-      </p>
-      {exceedsFree && (
-        <p className="mt-3 rounded-lg bg-rust-50 p-3 text-sm text-rust-800">
-          <span className="font-semibold">This is more than you have spare right now.</span>{' '}
-          Going from {savedPercent}% to {percent}% takes another {money(extraCost)} a month off
-          your take-home, and after your expenses and anything already going into retirement you
-          have about {money(free)} a month free. You can still do it &mdash; it would mean cutting
-          something else, so it is worth knowing before you set it up rather than after.
-        </p>
-      )}
-      <p className="mt-2 text-xs text-primary-500">
-        {journeyData.incomeEntryBasis === 'net' && journeyData.incomeRetirementTreatment === 'included'
-          ? 'You entered take-home after retirement deductions. Your budget keeps that take-home amount and shows your 401(k) contribution separately.'
-          : 'This is an estimate. Your Budget page shows how the contribution is accounted for.'}
-      </p>
-    </div>
-  )
-}
-
 const emptyTier = () => ({ rate: '', width: '' })
 
 const Has401kMatch = ({ journeyData, updateJourneyData, nextStep, prevStep }) => {
   const [simpleMatch, setSimpleMatch] = useState(String(journeyData.companyMatch ?? ''))
+  const [hasLimit, setHasLimit] = useState(journeyData.annualMatchLimitCents > 0)
+  const [limit, setLimit] = useState(() => hasLimit ? String(journeyData.annualMatchLimitCents / 100) : '')
   const [tiers, setTiers] = useState(() => journeyData.employerMatchTiers?.length
     ? journeyData.employerMatchTiers.map(({ rate, width }) => ({ rate: String(rate), width: String(width) }))
     : [emptyTier(), emptyTier()])
@@ -147,6 +73,22 @@ const Has401kMatch = ({ journeyData, updateJourneyData, nextStep, prevStep }) =>
   const [futureMatch, setFutureMatch] = useState(journeyData.matchAfterTenure ?? null)
   const [canRoth, setCanRoth] = useState(journeyData.canContributeRothIn401k ?? null)
   const [contributingRoth, setContributingRoth] = useState(journeyData.contributingRothIn401k ?? null)
+  const [bonusMode, setBonusMode] = useState(journeyData.bonus401kMode ?? '')
+  const [bonusPercent, setBonusPercent] = useState(String(journeyData.bonus401kPercent ?? ''))
+  const hasBonus = journeyData.hasBonusIncome && Number(journeyData.annualBonusAmount) > 0
+  const regularRate = contributes ? Number(userContribution) : 0
+  const mode = hasBonus && (bonusMode !== 'same' || regularRate > 0) ? bonusMode : null
+  const customRate = mode === 'custom' ? Number(bonusPercent) : null
+  const needsType = canRoth === true && (contributes || mode === 'custom')
+  const payroll = {
+    userContribution: contributes === null || (contributes && !userContribution) ? '' : regularRate,
+    bonus401kMode: mode || null,
+    bonus401kPercent: customRate,
+    contributingRothIn401k: needsType ? contributingRoth : null,
+  }
+  const bonus = getBonusFigures({ ...journeyData, ...payroll })
+  const invalidBonus = mode === 'custom' && !(customRate > 0 && customRate <= 100)
+  const exceedsPay = bonus.tax + bonus.contribution > bonus.gross
   const { isExiting, transitionTo } = useStepTransition()
 
   const updateTier = (index, field, value) => {
@@ -165,23 +107,29 @@ const Has401kMatch = ({ journeyData, updateJourneyData, nextStep, prevStep }) =>
   const maximumMatch = simple ? Number(simpleMatch) : getEmployerMatchPercent(activeTiers)
   const hasMatch = !unknown && hasEnteredMatch ? maximumMatch > 0 : null
   const calculatedMatch = hasEnteredMatch ? String(maximumMatch) : ''
+  const annualMatchLimitCents = hasMatch && hasLimit ? parseBalanceCents(limit) : null
+  const invalidLimit = hasMatch && hasLimit && !(annualMatchLimitCents > 0)
+  const match = {
+    companyMatch: hasMatch == null ? '' : Number(maximumMatch.toFixed(4)),
+    employerMatchTiers: !simple && hasMatch
+      ? activeTiers.map(({ rate, width }) => ({ rate: Number(rate), width: Number(width) }))
+      : [],
+    annualMatchLimitCents,
+  }
+  const preview = { ...payroll, ...match }
+  const summary = getContributionSummary({ ...journeyData, ...preview })
 
   const handleNext = () => {
     updateJourneyData({
-      companyMatch: unknown ? '' : Number(maximumMatch.toFixed(4)),
-      employerMatchTiers: !simple && !unknown
-        ? activeTiers.map(({ rate, width }) => ({ rate: Number(rate), width: Number(width) }))
-        : [],
-      userContribution: contributes === false ? 0 : Number(userContribution),
+      ...preview,
       matchAfterTenure: hasMatch === false ? futureMatch : null,
       canContributeRothIn401k: canRoth,
-      contributingRothIn401k: canRoth === true && contributes === true ? contributingRoth : null,
     })
     transitionTo(nextStep)
   }
 
   return (
-    <StepContainer
+    <StepContainer preview={preview}
       title="Your 401(k) Details"
       subtitle="A few quick questions about your plan — this shapes your whole recommendation."
       isExiting={isExiting}
@@ -268,13 +216,6 @@ const Has401kMatch = ({ journeyData, updateJourneyData, nextStep, prevStep }) =>
                 </button>
               )}
 
-              {hasEnteredMatch && (
-                <p className="rounded-lg bg-accent-green-50 p-3 text-sm text-primary-800" role="status">
-                  You contribute <strong>{Number(fullMatchContribution.toFixed(1))}% of your pay</strong> to get the full match.
-                  Your employer adds <strong>{Number(maximumMatch.toFixed(4))}% of your pay</strong>.
-                </p>
-              )}
-
               <InfoBox
                 type="info"
                 message="Don't know your match formula? Go to your company's HR site and navigate to your benefits document — there should be info on your match stored there."
@@ -282,6 +223,37 @@ const Has401kMatch = ({ journeyData, updateJourneyData, nextStep, prevStep }) =>
               />
             </div>
           )}
+          {hasMatch && <>
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-primary-900">
+              <input type="checkbox" checked={hasLimit} onChange={e => setHasLimit(e.target.checked)}
+                className="size-5 shrink-0 accent-accent-green-700" />
+              My employer has a yearly dollar limit on matching contributions
+            </label>
+            {hasLimit && <div>
+              <label htmlFor="annual-match-limit" className="mb-1 block text-sm font-semibold text-primary-700">
+                Maximum employer match per year
+              </label>
+              <div className="flex items-center gap-2 rounded-lg border border-primary-300 bg-onboarding-field px-3 py-3 focus-within:border-accent-green-600">
+                <span aria-hidden="true">$</span>
+                <input id="annual-match-limit" type="text" inputMode="decimal" value={limit}
+                  onChange={e => setLimit(e.target.value)} placeholder="e.g. 3,000"
+                  aria-invalid={invalidLimit && !!limit} aria-describedby="annual-match-hint"
+                  className="min-w-0 flex-1 font-semibold text-primary-900 outline-none" />
+              </div>
+              <p id="annual-match-hint" className="mt-2 text-sm text-primary-600">
+                {invalidLimit && limit ? 'Enter a dollar amount above $0 with up to two decimal places.'
+                  : 'Enter the most your employer will add in a year. Leave out your own contributions.'}
+              </p>
+            </div>}
+            {!invalidLimit && (!simple || hasLimit) && (
+              <p className="rounded-lg bg-accent-green-50 p-3 text-sm text-primary-800" role="status">
+                {summary.needsMatchPay ? 'Add your regular pay in Budget & Income to estimate your match.' : <>
+                  At <strong>{formatMatchTarget(summary.fullMatchContribution)} of regular pay</strong>, your estimated full match is{' '}
+                  <strong>{summary.annualMaxMatchCents == null ? `${Number(maximumMatch.toFixed(4))}% of pay` : `${formatCents(summary.annualMaxMatchCents)} a year`}</strong>.
+                </>}
+              </p>
+            )}
+          </>}
         </div>
 
         {hasMatch === false && (
@@ -313,7 +285,7 @@ const Has401kMatch = ({ journeyData, updateJourneyData, nextStep, prevStep }) =>
         <div>
           <label className="block text-lg sm:text-xl font-semibold text-primary-700 mb-3 text-center">
             Do you contribute to your{' '}
-            <GlossaryTerm id="401k" term="401(k)" /> plan through your employer?
+            <GlossaryTerm id="401k" term="401(k)" /> from regular pay?
           </label>
 
           <OptionGrid options={CONTRIBUTES_OPTIONS} selectedValue={contributes} onChange={setContributes} />
@@ -331,38 +303,56 @@ const Has401kMatch = ({ journeyData, updateJourneyData, nextStep, prevStep }) =>
             </div>
           )}
 
-          {contributes === true && canRoth === true && (
+          {hasBonus && contributes !== null && (
+            <div className="mt-6 space-y-3">
+              <label htmlFor="bonus-401k" className="block text-base font-semibold text-primary-900">
+                How much of your bonus or commission goes into your 401(k)?
+              </label>
+              <select id="bonus-401k" value={mode || ''} onChange={e => setBonusMode(e.target.value)}
+                className="w-full rounded-lg border border-primary-300 bg-onboarding-field p-3 text-primary-900">
+                <option value="">Choose an option</option>
+                {regularRate > 0 && <option value="same">Same as regular pay ({regularRate}%)</option>}
+                <option value="custom">{regularRate > 0 ? 'A different percentage' : 'A percentage of this pay'}</option>
+                <option value="none">None</option>
+                <option value="unsure">I’m not sure</option>
+              </select>
+              {mode === 'custom' && <MatchField label="Percentage of bonus or commission" unit="%" value={bonusPercent} onChange={setBonusPercent} placeholder="e.g. 5" />}
+              {invalidBonus && bonusPercent !== '' ? (
+                <p role="alert" className="text-sm text-rust-700">Enter a percentage above 0 and up to 100, or choose None.</p>
+              ) : exceedsPay && (!needsType || contributingRoth !== null) ? (
+                <p role="alert" className="text-sm text-rust-700">That contribution plus estimated taxes exceeds your extra pay. Check your rate.</p>
+              ) : (
+                <p className="text-sm text-primary-600">
+                  {mode === 'unsure' ? 'We’ll estimate $0 for now. Check a bonus pay stub or your benefits portal.'
+                    : bonus.contribution > 0
+                      ? `About $${bonus.contribution.toLocaleString('en-US')} a year before plan limits. We use the same tax treatment for both contributions.`
+                      : 'Check your payroll settings for a separate bonus or commission rate.'}
+                </p>
+              )}
+            </div>
+          )}
+
+          {needsType && (
             <div className="mt-6 animate-fadeIn">
               <label className="block text-lg sm:text-xl font-semibold text-primary-700 mb-3 text-center">
-                Is that contribution going in as Roth or traditional?
+                Are your 401(k) contributions Roth or traditional?
               </label>
               <OptionGrid options={CONTRIBUTING_ROTH_OPTIONS} selectedValue={contributingRoth} onChange={setContributingRoth} />
             </div>
           )}
 
-          {/* Shown as soon as the percentage is known. When the plan
-              supports Roth we wait for the Roth/traditional answer too,
-              since that decides whether this costs the full amount or
-              noticeably less — which is the whole point of showing it. */}
-          {contributes === true && userContribution !== '' && Number(userContribution) > 0
-            && (canRoth !== true || contributingRoth !== null) && (
-            <ContributionCost
-              journeyData={journeyData}
-              percent={Number(userContribution)}
-              isRoth={canRoth === true && contributingRoth === true}
-            />
-          )}
         </div>
 
         <StepNavigation
           onBack={prevStep}
           onNext={handleNext}
           canGoNext={
-            (unknown || hasMatch !== null)
-            && contributes !== null && (contributes === false || userContribution !== '')
+            (unknown || hasMatch !== null) && !invalidLimit
+            && contributes !== null && (contributes === false || (regularRate > 0 && regularRate <= 100))
+            && (!hasBonus || (mode && !invalidBonus && !exceedsPay))
             && (unknown || hasMatch === true || futureMatch !== null)
             && canRoth !== null
-            && (!(contributes === true && canRoth === true) || contributingRoth !== null)
+            && (!needsType || contributingRoth !== null)
           }
           isExiting={isExiting}
           className="mt-0"

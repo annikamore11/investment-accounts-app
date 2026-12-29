@@ -8,6 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   annualGrossPay,
+  getBonusFigures,
   getIncomeFigures,
   getMonthlyIncome,
   getGrossMonthlyIncome,
@@ -153,7 +154,7 @@ test('a Roth IRA only counts when they said they contribute to one', () => {
   assert.equal(getMoneyFlow(unanswered).iraMonthly, 0)
 })
 
-test('a bonus raises annual income while regular pay and monthly cash flow stay the same', () => {
+test('a bonus raises annual income and is tracked on cash flow, but never resizes retirement contributions or a surplus', () => {
   for (const income of [salaryGiven, takeHomeGiven]) {
     const base = with401k(withRothIra(income, 5), 6)
     const bonus = { ...base, hasBonusIncome: true, annualBonusAmount: 12000 }
@@ -161,8 +162,73 @@ test('a bonus raises annual income while regular pay and monthly cash flow stay 
     assert.equal(getGrossMonthlyIncome(bonus), getGrossMonthlyIncome(base))
     assert.equal(getMonthlyIncome(bonus), getMonthlyIncome(base))
     assert.equal(getLeftover(bonus), getLeftover(base))
-    assert.deepEqual(getMoneyFlow(bonus), getMoneyFlow(base))
+    const baseFlow = getMoneyFlow(base)
+    const bonusFlow = getMoneyFlow(bonus)
+    // The bonus is tracked...
+    assert.equal(bonusFlow.bonus.gross, 12000)
+    assert.equal(bonusFlow.bonusMonthly, 663.5)
+    assert.equal(baseFlow.bonusMonthly, 0)
+    // ...but every figure that sizes an ongoing contribution or investable
+    // surplus is untouched — these two are already a surplus, so the
+    // bonus has nothing to cover and leftoverWithBonus matches leftover.
+    assert.equal(bonusFlow.leftover, baseFlow.leftover)
+    assert.equal(bonusFlow.freeToInvest, baseFlow.freeToInvest)
+    assert.equal(bonusFlow.leftoverWithBonus, baseFlow.leftover)
+    assert.equal(bonusFlow.coveredByBonus, false)
   }
+})
+
+test('bonus 401(k) elections follow regular pay only when requested and preserve payroll tax', () => {
+  const data = { ...salaryGiven, taxStateCode: 'TX', hasBonusIncome: true, annualBonusAmount: 10000, userContribution: 5 }
+  assert.deepEqual(getBonusFigures(data), { gross: 10000, percent: 0, contribution: 0, tax: 2965, net: 7035 })
+  const same = { ...data, bonus401kMode: 'same' }
+  assert.deepEqual(getBonusFigures(same), { gross: 10000, percent: 5, contribution: 500, tax: 2855, net: 6645 })
+  assert.equal(getBonusFigures({ ...same, userContribution: 7 }).contribution, 700)
+  const custom = { ...data, bonus401kMode: 'custom', bonus401kPercent: 10 }
+  assert.deepEqual(getBonusFigures(custom), { gross: 10000, percent: 10, contribution: 1000, tax: 2745, net: 6255 })
+  assert.equal(getMoneyFlow(custom).net, getMoneyFlow(data).net)
+  assert.equal(getBonusFigures({ ...custom, contributingRothIn401k: true }).net, 6035)
+  assert.equal(getBonusFigures({ ...custom, userContribution: 0 }).contribution, 1000)
+  assert.equal(getBonusFigures({ ...custom, hasEmployer401k: false }).contribution, 0)
+  assert.equal(getBonusFigures({ ...custom, hasBonusIncome: false }).net, 0)
+  assert.equal(getBonusFigures({ ...custom, bonus401kMode: 'none' }).net, 7035)
+  assert.equal(getBonusFigures({ ...custom, bonus401kMode: 'unsure' }).net, 7035)
+})
+
+test('extra pay uses remaining payroll thresholds or incremental self-employment tax', () => {
+  const data = { ...salaryGiven, taxStateCode: 'TX', hasBonusIncome: true, annualBonusAmount: 10000 }
+  assert.equal(getBonusFigures({ ...data, incomeEntryAmount: 180000 }).tax, 2200 + 279 + 145)
+  assert.equal(getBonusFigures({ ...data, incomeEntryAmount: 195000 }).tax, 2200 + 145 + 45)
+  const independent = { ...data, taxesWithheld: false, hasEmployer401k: false, incomeEntryAmount: 0, grossMonthlyIncome: 0 }
+  assert.equal(getBonusFigures(independent).tax, 1530)
+})
+
+test('a bonus or commission covers costs that regular pay alone falls short of, without inflating an existing surplus', () => {
+  const short = { ...salaryGiven, monthlyExpenses: String(getMonthlyIncome(salaryGiven) + 500) }
+  const baseFlow = getMoneyFlow(short)
+  assert.ok(baseFlow.leftover < 0, 'fixture must actually be short before the bonus')
+  const shortfall = Math.abs(baseFlow.leftover)
+
+  // Enough to fully cover the shortfall.
+  const coveredBySmallBonus = getMoneyFlow({ ...short, hasBonusIncome: true, annualBonusAmount: 12 * (shortfall + 500) })
+  assert.equal(coveredBySmallBonus.leftover, baseFlow.leftover)
+  assert.equal(coveredBySmallBonus.leftoverWithBonus, baseFlow.leftover + coveredBySmallBonus.bonus.net / 12)
+  assert.ok(coveredBySmallBonus.leftoverWithBonus >= 0)
+  assert.equal(coveredBySmallBonus.coveredByBonus, true)
+
+  // Not enough to cover it — narrows the shortfall but doesn't erase it,
+  // and never flips to "covered".
+  const partialBonus = getMoneyFlow({ ...short, hasBonusIncome: true, annualBonusAmount: 12 * shortfall })
+  assert.equal(partialBonus.leftoverWithBonus, baseFlow.leftover + partialBonus.bonus.net / 12)
+  assert.ok(partialBonus.leftoverWithBonus < 0)
+  assert.equal(partialBonus.coveredByBonus, false)
+
+  // A surplus never grows just because there's also a bonus.
+  const surplus = with401k(withRothIra(salaryGiven, 5), 6)
+  const surplusWithBonus = getMoneyFlow({ ...surplus, hasBonusIncome: true, annualBonusAmount: 12000 })
+  assert.ok(surplusWithBonus.leftover >= 0)
+  assert.equal(surplusWithBonus.leftoverWithBonus, surplusWithBonus.leftover)
+  assert.equal(surplusWithBonus.coveredByBonus, false)
 })
 
 test('pay frequency converts a paycheck into a month', () => {
@@ -229,6 +295,46 @@ test('the change notice distinguishes a Roth IRA, which moves no pay figure', ()
   assert.equal(notice.netDelta, 0, 'a Roth IRA must not move take-home')
   assert.ok(notice.freeDelta < 0, 'it should reduce what is free')
   assert.equal(notice.iraPercent, 5)
+})
+
+test('monthly comparison shows both contributions and reconciles money left without deducting payroll twice', () => {
+  const seen = getIncomeFiguresSnapshot(salaryGiven)
+  const data = { ...withRothIra(with401k(salaryGiven, 6), 4), budgetFiguresSeen: seen }
+  const flow = getMoneyFlow(data)
+  const { changes } = getIncomeChangeNotice(data)
+  assert.deepEqual(changes, [
+    { label: '401(k) from pay', before: 0, now: flow.deductions },
+    { label: 'Take-home pay', before: seen.net, now: flow.net },
+    { label: 'Roth IRA', before: 0, now: flow.iraMonthly },
+    { label: 'After expenses and Roth IRA', before: seen.freeToInvest, now: seen.freeToInvest + flow.net - seen.net - flow.iraMonthly },
+  ])
+  const less = { ...with401k(data, 2), budgetFiguresSeen: getIncomeFiguresSnapshot(data) }
+  const last = getIncomeChangeNotice(less).changes.at(-1)
+  assert.ok(last.now > last.before)
+})
+
+test('take-home entered by the user stays off the list of changes when only estimated gross moves', () => {
+  const seen = getIncomeFiguresSnapshot(takeHomeGiven)
+  const notice = getIncomeChangeNotice({ ...with401k(takeHomeGiven, 5), budgetFiguresSeen: seen })
+  assert.deepEqual(notice.changes.map(row => row.label), ['Gross pay', '401(k) from pay'])
+  assert.equal(notice.movedFigure, 'gross')
+})
+
+test('fixed IRA dollar edits are visible even when their rounded percentage stays the same', () => {
+  const before = { ...withRothIra(salaryGiven, 0), rothIraPerPaycheckCents: 10000 }
+  const seen = getIncomeFiguresSnapshot(before)
+  const after = { ...before, rothIraPerPaycheckCents: 10100, budgetFiguresSeen: seen }
+  assert.equal(getIncomeFiguresSnapshot(after).iraPercent, seen.iraPercent)
+  const notice = getIncomeChangeNotice(after)
+  assert.equal(notice.cause, 'ira')
+  assert.deepEqual(notice.changes.map(row => row.label), ['Roth IRA', 'After expenses and Roth IRA'])
+})
+
+test('legacy snapshots do not invent an available balance or report cleared pay as a drop', () => {
+  const { net, gross } = getIncomeFiguresSnapshot(salaryGiven)
+  const data = { ...with401k(salaryGiven, 5), budgetFiguresSeen: { net, gross } }
+  assert.deepEqual(getIncomeChangeNotice(data).changes.map(row => row.label), ['401(k) from pay', 'Take-home pay'])
+  assert.equal(getIncomeChangeNotice({ ...data, ...clearedIncomeFields() }), null)
 })
 
 test('acknowledging the notice silences it, and editing expenses never raises one', () => {

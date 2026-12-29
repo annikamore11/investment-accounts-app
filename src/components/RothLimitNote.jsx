@@ -45,19 +45,6 @@ export default function RothLimitNote({ data, amountCents, recurring = false, on
           <p>Your estimated gross pay is {dollars(gross)}. Direct contributions stop at {dollars(single[1])} of modified adjusted gross income for single filers and {dollars(joint[1])} for joint filers. Lower limits start sooner.</p>
         </div>
       )}
-      <details>
-        <summary className="cursor-pointer font-semibold">How income affects your limit</summary>
-        <div className="mt-2 space-y-2">
-          <p>The limit covers all your traditional and Roth IRAs combined. Taxable compensation can also lower it.</p>
-          <p>Direct Roth contributions decrease as modified adjusted gross income rises through these ranges. At or above the upper end, your direct contribution limit is $0.</p>
-          <ul className="list-inside list-disc">
-            <li>Single or head of household · {dollars(single[0])} to {dollars(single[1])}</li>
-            <li>Married filing jointly or qualifying surviving spouse · {dollars(joint[0])} to {dollars(joint[1])}</li>
-            <li>Married filing separately · $0 to $10,000 if you lived together at any point this year. Otherwise use the single range.</li>
-          </ul>
-          <a href="https://www.irs.gov/taxtopics/tc309" target="_blank" rel="noopener noreferrer" className="inline-block font-medium underline underline-offset-4">Check Roth IRA rules at the IRS</a>
-        </div>
-      </details>
     </div>
   )
 }

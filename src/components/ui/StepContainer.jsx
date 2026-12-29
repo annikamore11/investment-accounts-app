@@ -1,5 +1,7 @@
 'use client'
 
+import { useStepChrome } from './StepChromeContext'
+
 /**
  * The shared panel for a question, its inputs, and its navigation.
  *
@@ -11,10 +13,12 @@ export default function StepContainer({
   title,
   subtitle,
   children,
+  preview,
   isExiting = false,
   direction = 'forward',
   maxWidth = '',
 }) {
+  const { renderSummary } = useStepChrome()
   const transition = isExiting
     ? direction === 'forward'
       ? '-translate-x-6 opacity-0'
@@ -22,7 +26,7 @@ export default function StepContainer({
     : 'translate-x-0 opacity-100'
 
   return (
-    <div className={`w-full ${maxWidth} transition-all duration-300 motion-reduce:transition-none ${transition}`}>
+    <div className={`${renderSummary ? 'guide-columns' : ''} w-full ${maxWidth} transition-all duration-300 motion-reduce:transition-none ${transition}`}>
       <div className="onboarding-panel plan-type">
         {(title || subtitle) && (
           <div className="mb-6">
@@ -36,6 +40,7 @@ export default function StepContainer({
         )}
         {children}
       </div>
+      {renderSummary?.(preview)}
     </div>
   )
 }

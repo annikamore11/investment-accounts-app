@@ -83,13 +83,13 @@ test('choosing a guide puts setup after Investing questions and before the Home 
   }
 })
 
-test('Home walks through the approach after account setup and before the first focus', () => {
+test('Home leaves the approach for the Action plan after focusing and budgeting', () => {
   for (const investmentMethod of ['self-directed', 'managed']) {
     const journey = { ...established, investingGoals: [goal], investmentMethod, riskTolerance: 5 }
     assert.deepEqual(nextStep({ ...journey, goalAccountSetup: { status: 'pending' } }), ['investing', 'account-setup'])
     for (const status of ['ready', 'later']) {
       const ready = { ...journey, goalAccountSetup: { status } }
-      assert.deepEqual(nextStep(ready), ['investing', 'approach'])
+      assert.deepEqual(nextStep(ready), [])
       assert.deepEqual(nextStep({ ...ready, investingApproachReviewed: true }), [])
       assert.deepEqual(nextStep({ ...ready, planFocus: { kind: 'goal' } }), ['budget', 'paycheck-plan'])
     }

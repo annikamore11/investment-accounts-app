@@ -1,18 +1,77 @@
 import { asksAboutGoalInvestments } from '@/utils/goalAccount'
 import { getBudgetCashflow } from '@/utils/budgetMath'
-import { getAccountSetupAction, getGoalAccountType, getGoalSetupAction, getGoalTimeline, hasCompletedRothWalkthrough, hasRothIraAnswer } from '@/utils/accountSetup'
-import { formatCents, getConfirmedPaycheckPlan, getGoalPlanChange } from '@/utils/paycheckPlan'
+import { getAccountSetupAction, getGoalSetupAction, getGoalTimeline, hasCompletedRothWalkthrough, hasRothIraAnswer } from '@/utils/accountSetup'
+import { formatCents, getConfirmedPaycheckPlan, getGoalPlanChange, getPaycheckPriorities } from '@/utils/paycheckPlan'
 import { getRothInvestingAction, rothInvestmentAnswer } from '@/utils/retirementInvestments'
-import { getMatchBeforeRothSuggestion } from '@/utils/retirementMath'
+import { formatRetirementRate, getMatchBeforeRothSuggestion, RETIREMENT_GOAL_PERCENT } from '@/utils/retirementMath'
 
 export const FOCUS_OPTIONS = [
-  { value: 'security', label: 'Feel more financially secure', description: 'Build cash savings for surprises.' },
-  { value: 'goal', label: 'Save for something specific', description: 'Work toward a home, a move, or another goal.' },
-  { value: 'retirement', label: 'Plan for retirement', description: 'Build retirement savings or aim to retire earlier.' },
-  { value: 'auto', label: 'Help me decide', description: 'Get a suggestion based on your answers.' },
+  { value: 'security', label: 'Build my emergency fund' },
+  { value: 'retirement', label: 'Grow my retirement savings' },
+  { value: 'goal', label: 'Save for my goal' },
+  { value: 'auto', label: 'Let Monjoy choose' },
 ]
 
-export const getFocusLabel = (focus) => FOCUS_OPTIONS.find((option) => option.value === focus?.kind)?.label
+export const getFocusLabel = (focus, goalName) => focus?.kind === 'goal' && goalName
+  ? 'Save for ' + goalName : FOCUS_OPTIONS.find((option) => option.value === focus?.kind)?.label
+
+export function priorityReason({ suggested, caps }, goalName) {
+  if (suggested === 'hold') return 'We’ll suggest a split once we know your numbers and there’s money left to save.'
+  if (suggested === 'emergency') return 'Emergency fund first. Your savings cover less than three months of expenses.'
+  if (suggested === 'retirement') return 'Retirement first. Your savings rate is below 10% of gross pay.'
+  const names = [caps.emergency && 'your emergency fund', caps.retirement && 'retirement', caps.goal && goalName].filter(Boolean)
+  if (!names.length) return 'You’ve reached your targets. We’ll leave the rest in checking.'
+  return names.length === 1 ? 'Put more toward ' + names[0] + '.' : 'Split savings between ' + new Intl.ListFormat('en-US').format(names) + '.'
+}
+
+function emergencyProgress({ saved, target, monthlyCosts }, flow) {
+  if (saved == null) return target > 0 ? `Work toward your ${formatCents(target)} emergency fund.` : 'Set money aside for unexpected bills.'
+  if (!flow.hasDebtInfo || !flow.hasSpending || monthlyCosts <= 0) {
+    return `${formatCents(saved)} saved toward ${formatCents(target)}.`
+  }
+  // Round coverage down just like the Home card so a near miss never looks funded.
+  const covered = Math.floor(saved * 10 / monthlyCosts) / 10
+  const months = Math.round(target * 10 / monthlyCosts) / 10
+  if (months === 0 || covered >= months) return `${formatCents(saved)} saved toward ${formatCents(target)}.`
+  const progress = saved > 0 && covered === 0 ? 'Less than 0.1' : covered
+  return `${progress} of ${months} ${months === 1 ? 'month' : 'months'} of expenses covered. ${formatCents(target - saved)} to go.`
+}
+
+function retirementProgress(rate) {
+  const target = formatRetirementRate(RETIREMENT_GOAL_PERCENT)
+  const guideline = `A common long-term goal is ${target} of gross pay, including any employer match.`
+  if (rate == null) return guideline
+  const current = formatRetirementRate(rate)
+  if (rate >= RETIREMENT_GOAL_PERCENT) {
+    return `Looking good! You’re saving ${current} of gross pay including any employer match. You’ve reached the ${target} guideline.`
+  }
+  return `You’re saving ${current} now. ${guideline}`
+}
+
+function goalProgress(goal) {
+  if (!(Number(goal?.amount) > 0)) return 'Put more of each paycheck toward this goal.'
+  const target = formatCents(Math.round(Number(goal.amount) * 100))
+  const progress = goal.savedCents == null ? `Your goal is ${target}.` : `${formatCents(goal.savedCents)} saved toward ${target}.`
+  const { monthlyTarget } = getGoalTimeline(goal)
+  return monthlyTarget ? `${progress} Your target is ${formatCents(monthlyTarget * 100)} a month.` : progress
+}
+
+export function getFocusOptions(data, flow, retirementKnown) {
+  const priority = getPaycheckPriorities(data, flow, retirementKnown)
+  const { saved, rate, caps } = priority
+  const goal = data.investingGoals?.[0]
+  const descriptions = {
+    security: emergencyProgress(priority, flow),
+    retirement: retirementProgress(rate),
+    goal: goalProgress(goal),
+    auto: priorityReason(priority, goal?.name),
+  }
+  return FOCUS_OPTIONS.filter(({ value }) => {
+    if (value === 'security') return saved == null || caps.emergency > 0
+    if (value === 'goal') return caps.goal > 0
+    return true
+  }).map(({ value }) => ({ value, label: getFocusLabel({ kind: value }, goal?.name), description: descriptions[value] }))
+}
 
 const dollars = (value) => `$${Math.round(value).toLocaleString('en-US')}`
 const recommend = (topic, title, reason, action, step, tierId) => ({ topic, title, reason, action, step, tierId })
@@ -40,18 +99,11 @@ const getFoundationAssessment = (sectionComplete) => {
   }
   if (!sectionComplete.investing) {
     return {
-      ...recommend('investing', 'What could investing help you do?', 'Start with a goal, then explore how your timeline and comfort with risk shape your options.', 'Explore investing'),
+      ...recommend('investing', 'What could investing help you do?', 'Tell us what you’re saving for and when you need the money.', 'Explore investing'),
       assessment,
     }
   }
   return null
-}
-
-export function needsInvestingApproach(data) {
-  // A brokerage log leads to the focus chooser first. A contribution guide
-  // needs the amount that the user confirms later in the Paycheck Plan.
-  return Boolean(!asksAboutGoalInvestments(data) && !getFocusLabel(data.planFocus) && !data.investingApproachReviewed
-    && data.riskTolerance && data.investmentMethod && data.goalAccountSetup?.status)
 }
 
 export function needsGoalFocus(data) {
@@ -73,19 +125,6 @@ export function getGoalDepositAction(data, confirmed) {
   }
 }
 
-export function getApproachAction(data) {
-  const cash = getGoalAccountType(data.investingGoals?.[0], data.goalAccountSetup) === 'cash'
-  return {
-    topic: 'investing', view: 'approach',
-    title: cash ? 'How will you save for your goal?' : 'How will you invest for your goal?',
-    reason: cash ? 'See how to track your savings and keep the money available when you need it.'
-      : data.investmentMethod === 'managed'
-        ? 'See how a managed account works and what to check before you start.'
-        : 'Learn how to compare funds using your timeline and comfort with risk.',
-    action: cash ? 'See my savings approach' : 'See my investing approach',
-  }
-}
-
 export const getPlanFocus = ({ journeyData, plan, budget, sectionComplete, retirementKnown, cashflow = getBudgetCashflow(journeyData, budget) }) => {
   const focus = journeyData.planFocus
   const { status, hasIncome, hasSpending, freeToInvest } = cashflow
@@ -102,15 +141,14 @@ export const getPlanFocus = ({ journeyData, plan, budget, sectionComplete, retir
   } : journeyData.userContribution != null && journeyData.userContribution !== '' ? matchLookup : null
   const assessment = sectionComplete ? getFoundationAssessment(sectionComplete) : null
   const pendingGoal = journeyData.goalAccountSetup?.status === 'pending' ? getGoalSetupAction(journeyData) : null
-  const reviewApproach = needsInvestingApproach(journeyData)
   const goalChange = getGoalPlanChange(journeyData)
   // Resolve an unanswered investment need before moving on to a separate savings goal.
   const rothInvesting = sectionComplete?.emergencyFund && sectionComplete.retirement && rothInvestmentAnswer(journeyData)
     ? getRothInvestingAction(journeyData) : null
   const hasFocus = Boolean(getFocusLabel(focus))
-  if (!goalChange && !hasFocus && !rothInvesting && !foundationAccount && !pendingGoal && !reviewApproach && !assessment && !retirementReview && status !== 'shortfall' && status !== 'balanced') return null
+  if (!goalChange && !hasFocus && !rothInvesting && !foundationAccount && !pendingGoal && !assessment && !retirementReview && status !== 'shortfall' && status !== 'balanced') return null
   if (!hasIncome) {
-    return recommend('budget', 'Confirm your monthly pay', 'Your take-home pay helps us suggest a goal that fits what you have available each month.', 'Update pay and bonus', 'Income')
+    return recommend('budget', 'Confirm your monthly pay', 'Your take-home pay helps us suggest a goal that fits what you have available each month.', 'Update pay, bonus, or commission', 'Income')
   }
   if (!hasSpending) {
     return recommend('budget', 'Add your monthly spending', 'Your spending helps us figure out how much you can put toward your focus.', 'Update spending', 'Monthly spending')
@@ -133,7 +171,6 @@ export const getPlanFocus = ({ journeyData, plan, budget, sectionComplete, retir
   if (rothInvesting) return rothInvesting
   if (assessment) return assessment
   if (pendingGoal) return pendingGoal
-  if (reviewApproach) return getApproachAction(journeyData)
   if (retirementReview) return retirementReview
   if (goalAccount && (status === 'balanced' || goalChange)) return goalAccount
   if (needsGoalFocus(journeyData)) return null
@@ -163,8 +200,16 @@ export const getPlanFocus = ({ journeyData, plan, budget, sectionComplete, retir
   const match = plan.tiers.find((tier) => tier.id === 'capture-401k-match')
   const debt = plan.tiers.find((tier) => tier.id === 'pay-down-high-interest-debt')
   const goal = journeyData.investingGoals?.[0]
-  let kind = focus.kind === 'auto' ? (goal?.name ? 'goal' : 'retirement') : focus.kind
-  if (hasSavingsFocus) {
+  let kind = focus.kind
+  if (kind === 'auto') {
+    const priority = getPaycheckPriorities(journeyData, cashflow, retirementKnown)
+    if (priority.suggested === 'mix' || priority.suggested === 'hold') return {
+      ...recommend('budget', 'Review your paycheck split', priorityReason(priority, goal?.name), 'Open Paycheck Plan'),
+      view: 'paycheck-plan',
+    }
+    kind = priority.suggested === 'emergency' ? 'security' : 'retirement'
+  }
+  if (kind === 'goal') {
     if (match && !match.complete) kind = 'retirement'
     else if (debt && !debt.complete) {
       return recommend('budget', 'Review your high-interest debt', 'Your starter cushion is in place. See what paying down costly debt would free up for your other goals.', 'Review debts', 'Debt', debt.id)

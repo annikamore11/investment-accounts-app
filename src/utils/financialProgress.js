@@ -1,6 +1,7 @@
 import { getBudgetCashflow } from '@/utils/budgetMath'
 import { getConfirmedPaycheckPlan } from '@/utils/paycheckPlan'
 import { getGoalAccountType } from '@/utils/accountSetup'
+import { nextInvestmentPreference } from '@/utils/goalAccount'
 import { isRothIRAMaxed } from '@/utils/retirementMath'
 
 const answered = (sections, sectionId, name) => {
@@ -91,7 +92,7 @@ export function getFinancialProgress(journeyData, plan, sections, options = {}) 
     {
       label: 'Plan how to save for a goal outside retirement',
       reached: known('investing', 'Your goal') && Boolean(goal?.name?.trim()) && Number(goal?.amount) > 0
-        && (savingInCash || (known('investing', 'How you invest') && completed('invest-beyond-retirement'))),
+        && (savingInCash || (!nextInvestmentPreference(journeyData) && completed('invest-beyond-retirement'))),
     },
   ]
 

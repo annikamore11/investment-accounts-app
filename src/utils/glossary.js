@@ -54,7 +54,7 @@ export const GLOSSARY_GROUPS = [
         term: 'High-yield savings account',
         aka: 'Often shortened to HYSA.',
         what: 'A savings account that usually pays more interest than regular savings. Eligible deposits at federally insured banks and credit unions have protection up to coverage limits.',
-        why: 'Compare the annual percentage yield (APY), fees and transfer times. A money market fund like Fidelity’s SPAXX is an investment that can lose value and has no deposit insurance.',
+        why: 'A separate savings account can keep emergency money out of your everyday spending. A money market fund like Fidelity’s SPAXX is an investment and has no deposit insurance.',
       },
     ],
   },

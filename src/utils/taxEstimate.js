@@ -159,6 +159,20 @@ export const estimateAnnualTax = (grossAnnual, options = {}) => {
   return federalTaxOn(taxable) + payrollTaxOn(grossAnnual, selfEmployed) + state
 }
 
+// Separately identified supplemental wages, optional flat method (IRS Pub 15,
+// section 7). Apply payroll thresholds once across all wages. Traditional
+// deferrals reduce income tax but don't reduce Social Security or Medicare.
+export function estimateBonusTax(base, gross, pretax, options) {
+  if (!(gross > 0)) return 0
+  if (options.selfEmployed) {
+    return estimateAnnualTax(base + gross, options) - estimateAnnualTax(base, options)
+  }
+  const taxable = Math.max(0, gross - pretax)
+  const federal = Math.min(taxable, 1_000_000) * 0.22 + Math.max(0, taxable - 1_000_000) * 0.37
+  const payroll = payrollTaxOn(base + gross, false) - payrollTaxOn(base, false)
+  return federal + payroll + taxable * getStateRate(options.stateCode) / 100
+}
+
 export const estimateNetMonthly = (grossMonthly, options = {}) => {
   if (!(grossMonthly > 0)) return 0
   const grossAnnual = grossMonthly * 12

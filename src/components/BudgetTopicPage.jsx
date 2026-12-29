@@ -77,7 +77,7 @@ const BudgetTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionStat
     },
     {
       id: 'paycheck-plan', label: 'Your Paycheck Plan', primaryLabel: 'Build your Paycheck Plan', description: 'Decide what each payday is for, and see what is left over', title: 'Paycheck Plan', icon: CalendarDays,
-      content: pendingAccountSetup ? (
+      content: pendingAccountSetup && !journeyData.planFocus?.kind ? (
         <PlanActionCard title={pendingAccountSetup.title} description={pendingAccountSetup.reason} label={pendingAccountSetup.action} onClick={() => onOpenAccountSetup(pendingAccountSetup)} />
       ) : <PaycheckPlan key={journeyData.payFrequency} {...{ journeyData, cashflow, retirementKnown, onUpdate, onChangeView, onOpenRetirement, onOpenAutomation, onOpenAccountSetup, onOpenHome }} />,
     },

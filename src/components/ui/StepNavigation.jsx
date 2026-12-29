@@ -22,7 +22,7 @@ export default function StepNavigation({
   const { onSkip, skipNote, onBack, canGoBack, nextLabel: chromeNextLabel } = useStepChrome()
 
   return (
-    <div className={`mt-7 border-t border-primary-300 pt-5 ${className}`}>
+    <div className={`guide-step-nav mt-7 border-t border-primary-300 pt-5 ${className}`}>
       <button
         type="button"
         onClick={onNext}

@@ -3,7 +3,6 @@ import FundResearch from '@/components/FundResearch'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
-import useStepTransition from '@/hooks/useStepTransition'
 
 const METHODS = [
   {
@@ -18,23 +17,13 @@ const METHODS = [
   },
 ]
 
-const InvestmentMethodSelection = ({ journeyData, updateJourneyData, nextStep }) => {
-  const { isExiting, direction, transitionTo } = useStepTransition()
+const InvestmentMethodSelection = ({ journeyData, onNext }) => {
   const [selectedMethod, setSelectedMethod] = useState(journeyData.investmentMethod || null)
-
-  const handleNext = () => {
-    updateJourneyData('investmentMethod', selectedMethod)
-    transitionTo(nextStep, 'forward')
-  }
 
   return (
     <StepContainer
       title="Choose your investment strategy"
-      subtitle={journeyData.investingGoals?.[0]?.approach === 'cash'
-        ? 'You chose cash for this goal. For future investing, think about who should choose your mix of stocks and bonds.'
-        : 'Your strategy guides how you divide money among stocks, bonds and cash. That mix affects how much you could gain or lose.'}
-      isExiting={isExiting}
-      direction={direction}
+      subtitle="Your strategy guides how you divide money among stocks, bonds and cash. That mix affects how much you could gain or lose."
     >
       <p className="mb-4 text-sm leading-relaxed text-primary-700">
         One fund can hold hundreds of companies. Spreading money across companies and industries is called <strong>diversification</strong>. It can soften the impact of one company doing poorly.
@@ -49,9 +38,8 @@ const InvestmentMethodSelection = ({ journeyData, updateJourneyData, nextStep })
 
       <FundResearch onboarding />
       <StepNavigation
-        onNext={handleNext}
+        onNext={() => onNext(selectedMethod)}
         canGoNext={selectedMethod !== null}
-        isExiting={isExiting}
       />
     </StepContainer>
   )

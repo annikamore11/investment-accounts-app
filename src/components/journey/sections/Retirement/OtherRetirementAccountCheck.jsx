@@ -7,7 +7,7 @@ import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
 import useStepTransition from '@/hooks/useStepTransition'
 import { hasCompletedRothWalkthrough } from '@/utils/accountSetup'
-import SavingsAmount, { RetirementSavingsAmount } from '@/components/ui/SavingsAmount'
+import SavingsAmount from '@/components/ui/SavingsAmount'
 import { parseBalanceCents } from '@/utils/paycheckPlan'
 import { getRothRate } from '@/utils/budgetMath'
 import { projectedRothCents } from '@/utils/rothIra'
@@ -24,36 +24,44 @@ const MAX_OUT_OPTIONS = [
   { value: false, label: 'No' },
 ]
 
+const WALKTHROUGH_QUESTION = 'Would you like a Fidelity Roth IRA walkthrough added to your plan?'
+const ADD_WALKTHROUGH_OPTIONS = [
+  { value: true, label: 'Yes, add to my plan' },
+  { value: false, label: 'No, I’ll manage it myself' },
+]
+
 const asDollars = (cents) => cents == null ? '' : String(cents / 100)
 
 const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep }) => {
   const workplace = journeyData.hasEmployer401k === true
-  const selfEmployed = journeyData.employment === 'self-employed'
   const [hasRoth, setHasRoth] = useState(journeyData.contributesToOtherRetirementAccount ?? null)
   const [percent, setPercent] = useState(() => String(journeyData.rothIraPerPaycheckCents == null ? journeyData.otherRetirementAccountPercent ?? '' : getRothRate(journeyData)))
   const [paycheckCents, setPaycheckCents] = useState(journeyData.rothIraPerPaycheckCents ?? null)
   const [catchUp, setCatchUp] = useState(journeyData.age === '46+' && journeyData.rothIraCatchUp === true)
   const [willMax, setWillMax] = useState(journeyData.willMaxRothIRA ?? null)
-  const [balance, setBalance] = useState(asDollars(journeyData.retirementBalanceCents))
+  const [addWalkthrough, setAddWalkthrough] = useState(
+    journeyData.contributesToOtherRetirementAccount === false && journeyData.rothIraSetupDeferred != null
+      ? !journeyData.rothIraSetupDeferred : null
+  )
   const [deposit, setDeposit] = useState(asDollars(journeyData.rothIraStartingCents))
   const { isExiting, transitionTo } = useStepTransition()
   const annualCents = projectedRothCents(journeyData, percent, paycheckCents)
   const regularSavings = hasRoth && annualCents > 0
   const validRate = percent !== '' && Number.isFinite(Number(percent)) && Number(percent) <= 100
-  const validAmounts = (balance === '' || parseBalanceCents(balance) !== null) && (hasRoth || deposit === '' || parseBalanceCents(deposit) !== null)
+  const validDeposit = hasRoth || deposit === '' || parseBalanceCents(deposit) !== null
 
   const handleNext = () => {
     updateJourneyData({
       contributesToOtherRetirementAccount: hasRoth,
       otherRetirementAccountPercent: hasRoth ? Number(percent) : '',
       willMaxRothIRA: regularSavings ? willMax : false,
-      retirementBalanceCents: parseBalanceCents(balance),
       rothIraCatchUp: catchUp,
       rothIraPerPaycheckCents: hasRoth ? paycheckCents : null,
       rothIraStartingCents: hasRoth ? journeyData.rothIraStartingCents ?? null : parseBalanceCents(deposit),
       rothIraWalkthroughComplete: hasRoth && hasCompletedRothWalkthrough(journeyData),
+      rothIraSetupDeferred: !hasRoth && addWalkthrough === false,
       ...(!hasRoth ? {
-        rothIraInstitution: null, moveRothIraToFidelity: null, rothIraSetupDeferred: false, rothInvestingReviewed: false,
+        rothIraInstitution: null, moveRothIraToFidelity: null, rothInvestingReviewed: false,
         rothInvestmentAnswer: null, rothInvestmentPlan: null,
         retirementInvestmentChecks: { ...journeyData.retirementInvestmentChecks, roth: null },
       } : {}),
@@ -62,9 +70,8 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
   }
 
   return (
-    <StepContainer
-      title={selfEmployed ? 'Retirement for the self-employed' : 'Saving for retirement'}
-      subtitle="Saving now helps cover bills when you stop working and gives your investments time to grow."
+    <StepContainer preview={{ contributesToOtherRetirementAccount: hasRoth, otherRetirementAccountPercent: percent, rothIraPerPaycheckCents: paycheckCents }}
+      title="Your Roth IRA"
       isExiting={isExiting}
     >
       <div className="mb-6 space-y-3 rounded-xl border border-primary-300 bg-onboarding-field p-4 text-sm leading-relaxed text-primary-700">
@@ -77,10 +84,6 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
         </p>
       </div>
 
-      <div className="mb-6">
-        <RetirementSavingsAmount value={balance} onChange={setBalance} />
-      </div>
-
       <StepPrompt label="Do you already have a Roth IRA?">
         Count an open Roth IRA even if it’s empty. A Roth 401(k) through work is a different account.
       </StepPrompt>
@@ -88,6 +91,16 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
 
       {hasRoth === false && (
         <div className="mt-5 animate-fadeIn">
+          <StepPrompt label={WALKTHROUGH_QUESTION}>
+            We’ll walk you through checking eligibility and opening a Roth IRA during account setup. No money moves here.
+          </StepPrompt>
+          <OptionGrid
+            options={ADD_WALKTHROUGH_OPTIONS}
+            selectedValue={addWalkthrough}
+            onChange={setAddWalkthrough}
+            groupLabel={WALKTHROUGH_QUESTION}
+            className="mb-6"
+          />
           <SavingsAmount
             id="roth-deposit"
             label="How much could you put into a new Roth IRA today?"
@@ -136,7 +149,9 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
 
       <StepNavigation
         onNext={handleNext}
-        canGoNext={hasRoth !== null && validAmounts && (!hasRoth || (validRate && (!regularSavings || willMax !== null)))}
+        canGoNext={hasRoth !== null && (hasRoth
+          ? validRate && (!regularSavings || willMax !== null)
+          : addWalkthrough !== null && validDeposit)}
         isExiting={isExiting}
       />
     </StepContainer>

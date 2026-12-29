@@ -1,5 +1,88 @@
 import { hasFidelityEmergencyFund, isFidelity } from '@/components/journey/sections/EmergencyFund/accountTypes'
-import { getGoalAccountType } from '@/utils/accountSetup'
+import { getGoalAccountType, getGoalTimeline } from '@/utils/accountSetup'
+import { formatCents } from '@/utils/paycheckPlan'
+
+export function goalTimeLabel(goal) {
+  const raw = String(goal?.timeframe ?? '').trim().toLowerCase()
+  if (raw === '<1') return 'Under 1 year'
+  if (raw === 'none') return 'Flexible'
+  const years = Number(raw)
+  return years > 0 && Number.isFinite(years) ? `${years} ${years === 1 ? 'year' : 'years'}` : null
+}
+
+// A home purchase can have a hard deadline even for someone who is
+// comfortable with investment risk elsewhere. Keep this answer goal-specific.
+export function downPaymentReview(data) {
+  const goal = data.investingGoals?.[0]
+  const name = goal?.name?.trim()
+  if (!/^(?:(?:first )?(?:home|house) down[ -]?payment|down[ -]?payment(?: (?:for|on) (?:a |my )?(?:home|house))?)$/i.test(name)) return null
+  const timeframe = String(goal.timeframe ?? '').trim().toLowerCase()
+  const amount = Number(goal.amount)
+  const basis = JSON.stringify([name, timeframe, amount])
+  const saved = data.actionProgress?.downPaymentRisk
+  const answer = saved?.basis === basis && ['fixed', 'months', 'years', 'unsure'].includes(saved.answer) ? saved.answer : null
+  const years = Number(timeframe)
+  const underYear = timeframe === '<1' || (years > 0 && years < 1)
+  const nearTerm = underYear || (years >= 1 && years <= 5)
+  return {
+    basis, answer, timeline: goalTimeLabel(goal), nearTerm,
+    savings: answer ? downPaymentSavings(data.goalAccountSetup, answer, { nearTerm, underYear }) : null,
+    targetCents: Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) : null,
+  }
+}
+
+function downPaymentSavings(setup, answer, { nearTerm, underYear }) {
+  if (['high-yield', 'low-interest', 'savings'].includes(setup?.location)) {
+    return {
+      title: setup.location === 'high-yield' ? 'You’re already using high-yield savings' : 'You’re already saving in cash',
+      detail: 'Keep your down payment separate from your emergency fund. Before you make an offer, check how long it takes to transfer the money for closing.',
+    }
+  }
+  if (['money-market', 'fidelity-cash'].includes(setup?.location)) {
+    return {
+      title: 'Plan for access at closing',
+      detail: 'Check how long a transfer from your account takes. If you want deposit insurance, a federally insured savings account is an option for the money you’ll need at closing.',
+    }
+  }
+  if (underYear) return {
+    title: 'Make sure your down payment is available',
+    detail: 'With less than a year to go, a market drop could leave you short. Consider keeping the money you’ll need in federally insured savings and allowing time for transfers.',
+  }
+  const timing = {
+    fixed: 'A market drop could put your purchase date at risk.',
+    months: 'A few months may be too little time for your investments to recover.',
+    years: nearTerm ? 'Even with room to wait, a drop could delay your purchase.' : 'Revisit your plan when you’re about five years from buying or your date firms up.',
+    unsure: 'Think about the earliest you might buy and how much cash you’d need then.',
+  }
+  const later = !nearTerm && answer === 'years'
+  const shift = setup?.investments?.status === 'invested'
+    ? 'As you get closer to buying, you could put new deposits into federally insured savings and move the invested portion of your down payment there in stages.'
+    : 'As you get closer to buying, you could put more of each new deposit into federally insured savings.'
+  return {
+    title: later ? 'When to revisit savings' : 'Consider a gradual shift to savings',
+    detail: `${timing[answer]} ${shift}`,
+  }
+}
+
+// The target is the pace required by the goal, independent of what the
+// person later commits to depositing in their paycheck plan.
+export function goalTargetSummary(goal) {
+  const { monthlyTarget, remainingCents } = getGoalTimeline(goal)
+  const timeline = goalTimeLabel(goal)
+  const target = remainingCents == null ? null : formatCents(Math.round(Number(goal.amount) * 100))
+  if (!target) return { label: 'Savings target', value: '—', explanation: 'Enter a target amount and a timeline to see how much to save each month.' }
+  if (remainingCents === 0) return { label: 'Goal reached', value: target, explanation: 'You’ve already saved enough to meet this target.' }
+  if (monthlyTarget == null) return {
+    label: 'Total savings goal', value: target,
+    explanation: timeline === 'Under 1 year'
+      ? 'You have less than a year. Enter a specific timeline, like 0.5 for six months, to see a monthly target.'
+      : 'Enter a number of years to see how much to save each month.',
+  }
+  return {
+    label: 'Monthly savings target', value: formatCents(monthlyTarget * 100),
+    explanation: `Save about this much each month to reach ${target} in ${timeline}, before interest or investment returns.`,
+  }
+}
 
 export const FIDELITY_TRANSFER_URL = 'https://www.fidelity.com/customer-service/deposit-money'
 const cashUrl = 'https://www.fidelity.com/spend-save/faqs-cash-management-account'
@@ -10,15 +93,15 @@ const openUrl = 'https://www.fidelity.com/open-account/overview'
 export const GOAL_LOCATIONS = [
   {
     value: 'low-interest', label: 'Low or no interest at a bank',
-    tip: 'Consider Fidelity’s SPAXX money market fund for cash earning little interest. Its yield varies, it can lose value and it has no FDIC insurance.',
+    tip: 'High-yield savings is another option for this goal. Money market funds such as Fidelity’s SPAXX have no FDIC insurance.',
   },
   {
     value: 'high-yield', label: 'High-yield savings',
-    tip: 'You may already earn a competitive rate. Check your annual percentage yield and how quickly you can withdraw money.',
+    tip: 'This account can earn interest while you save for your goal.',
   },
   {
     value: 'money-market', label: 'Money market fund',
-    tip: 'Check the fund’s current yield and withdrawal timing. Money market funds can lose value and have no FDIC insurance.',
+    tip: 'Allow time for transfers to your bank. Money market funds have no FDIC insurance.',
   },
   { value: 'fidelity-cash', label: 'Cash at Fidelity (including Cash Management)' },
   { value: 'savings', label: 'Other cash or savings account' },
@@ -32,6 +115,13 @@ export function asksAboutGoalInvestments(data) {
   const setup = data.goalAccountSetup
   return setup?.status === 'ready' && setup.type === 'brokerage'
     && getGoalAccountType(data.investingGoals?.[0], setup) === 'brokerage'
+}
+
+export function nextInvestmentPreference(data) {
+  const risk = Number(data.riskTolerance)
+  if (!Number.isInteger(risk) || risk < 1 || risk > 10) return 'risk'
+  if (!['self-directed', 'managed'].includes(data.investmentMethod)) return 'strategy'
+  return null
 }
 
 export function goalInvestmentFields(data, status, holdings) {
@@ -52,16 +142,18 @@ export function shouldOfferGoalTransfer(goal, location) {
 
 // The current account and the intended destination can differ. Keep the bank
 // location until the user confirms the investment account is ready.
-export function getGoalAccountChoice(data, { hasAccount, location, provider, moveToFidelity }) {
+export function getGoalAccountChoice(data, { hasAccount, location, moveToFidelity, addWalkthrough }) {
   const saved = data.goalAccountSetup
   const goal = data.investingGoals?.[0]
   if (hasAccount == null) return null
   if (!hasAccount) {
-    if (!provider) return null
+    const provider = 'fidelity'
     const type = getGoalAccountType(goal, saved)
+    if (addWalkthrough == null) return null
     const sameGuide = saved?.status !== 'ready' && saved?.moveToFidelity == null && saved?.provider === provider && saved.type === type
-    if (sameGuide) return saved
-    return { startingCents: null, location: 'undecided', provider, type, status: 'pending' }
+    const status = addWalkthrough ? 'pending' : 'later'
+    if (sameGuide) return saved.status === status ? saved : { ...saved, status }
+    return { startingCents: saved?.status === 'pending' ? saved.startingCents ?? null : null, location: 'undecided', provider, type, status }
   }
   if (!GOAL_LOCATIONS.some((option) => option.value === location)) return null
   if (shouldOfferGoalTransfer(goal, location)) {
@@ -155,8 +247,8 @@ function fidelityLogin(data) {
 }
 
 export const GOAL_APPROACHES = [
-  { value: 'cash', label: 'Savings or money market' },
-  { value: 'brokerage', label: 'Invest in the market' },
+  { value: 'cash', label: 'Savings or money market', description: 'Earn interest or dividends with less risk.' },
+  { value: 'brokerage', label: 'Invest in the market', description: 'More potential growth, with a risk of loss.' },
 ]
 
 export function getGoalAccountGuide(data, provider, type = getGoalAccountType(data.investingGoals?.[0], data.goalAccountSetup)) {
@@ -167,14 +259,14 @@ export function getGoalAccountGuide(data, provider, type = getGoalAccountType(da
   const account = cash ? (fidelity ? 'Fidelity Cash Management Account' : 'savings account')
     : managed ? (fidelity ? 'Fidelity Go account' : 'managed investment account') : 'individual brokerage account'
   const intro = cash
-    ? 'Keep your emergency savings available. Money market funds can lose value and have no FDIC insurance.'
+    ? 'Keep your emergency savings available. Money market funds have no FDIC insurance.'
     : 'Keep your emergency fund available for unexpected expenses. The money you invest for this goal can lose value.'
 
   let instructions
   if (useExisting) {
     instructions = [
       fidelityLogin(data),
-      'Select the account with your emergency savings. Check how your cash earns interest and when you can withdraw it.',
+      'Select the account with your emergency savings.',
       'Track the amount for this goal separately so you don’t count the same money twice.',
     ]
   } else if (fidelity) {
@@ -186,7 +278,7 @@ export function getGoalAccountGuide(data, provider, type = getGoalAccountType(da
     ]
   } else {
     instructions = cash ? [
-      'Compare insured banks or credit unions by interest rate, fees and access to your cash.',
+      'Look for an insured bank or credit union that gives you access to your cash when you need it.',
       'Choose a savings account and complete the application with your provider.',
     ] : [
       'Compare account fees, investment choices and minimum balances.',

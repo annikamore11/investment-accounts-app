@@ -1,4 +1,4 @@
-import { estimateGrossMonthly, estimateNetMonthly } from '@/utils/taxEstimate'
+import { estimateBonusTax, estimateGrossMonthly, estimateNetMonthly } from '@/utils/taxEstimate'
 
 // Shared by BudgetDashboard.jsx and the Income step's leftover preview so
 // "how much is left over" is computed the same way everywhere — minimum debt payments count as money going out,
@@ -93,10 +93,7 @@ export const getTaxEstimateOptions = (journeyData) => {
 //     while we were only adding tax back.
 //   gave salary — then take-home is the estimate, and it drops as
 //     deductions come to light. It was running high before.
-// `overrides` lets a step that is *currently editing* a deduction ask what
-// the figures would be, before the answer is saved — see Has401kMatch.jsx,
-// which shows what a contribution costs in take-home as the percentage is
-// typed. Pass { contributionPercent, isRoth }.
+// Pass { contributionPercent, isRoth } to preview a different deduction.
 export const getIncomeFigures = (journeyData, overrides = null) => {
   const deductions = overrides
     ? {
@@ -208,6 +205,8 @@ export function getRothRate(data) {
 // where employment had changed but the income answers it invalidated had
 // not. The caller merges this into the single write for the whole answer.
 export const clearedIncomeFields = () => ({
+  hasBonusIncome: null,
+  annualBonusAmount: '',
   incomeEntryMode: '',
   incomeEntryBasis: '',
   incomeEntryAmount: '',
@@ -229,6 +228,20 @@ export const clearedIncomeFields = () => ({
 
 export const getDebtMinPayments = (journeyData) =>
   (journeyData.debts || []).reduce((sum, d) => sum + (Number(d.minPayment) || 0), 0)
+
+// Keep irregular pay separate from recurring payroll, IRA and match math.
+// Rates are applied to current gross amounts so edits update both previews.
+export function getBonusFigures(data) {
+  const gross = data.hasBonusIncome === true ? Math.max(0, Number(data.annualBonusAmount) || 0) : 0
+  const mode = gross && data.hasEmployer401k === true ? data.bonus401kMode : null
+  const rate = mode === 'same' ? data.userContribution : mode === 'custom' ? data.bonus401kPercent : 0
+  const percent = Math.max(0, Math.min(100, Number(rate) || 0))
+  const contribution = Math.round(gross * percent) / 100
+  const pretax = data.contributingRothIn401k === true ? 0 : contribution
+  const tax = gross ? Math.round(estimateBonusTax(annualBasePay(data), gross, pretax, getTaxEstimateOptions(data)) * 100) / 100 : 0
+  const net = Math.max(0, Math.round((gross - tax - contribution) * 100) / 100)
+  return { gross, percent, contribution, tax, net }
+}
 
 // "Expenses" as typed in on the Expenses step, plus minimum debt payments.
 // Number(), not `|| 0`: monthlyExpenses arrives from a text input and is
@@ -274,7 +287,19 @@ export const getMoneyFlow = (journeyData) => {
   const expenses = Number(journeyData.monthlyExpenses) || 0
   const debtMinPayments = getDebtMinPayments(journeyData)
   const iraMonthly = getRetirementFromTakeHome(journeyData)
+  const bonus = getBonusFigures(journeyData)
+  const bonusMonthly = bonus.net / 12
   const leftover = figures.net - expenses - debtMinPayments
+  // Bonus and commission only enter the picture once regular pay alone
+  // falls short of costs — never piled on top of a leftover that's
+  // already positive, so a windfall can't make a surplus look bigger than
+  // it is. `leftover` and `freeToInvest` stay bonus-free throughout: those
+  // size what someone can commit to investing, which should run on pay
+  // that repeats. `leftoverWithBonus` is the honest answer to "are my
+  // costs actually covered" — the one that matters most to someone who
+  // relies on commission or a bonus to make ends meet.
+  const leftoverWithBonus = leftover < 0 ? leftover + bonusMonthly : leftover
+  const coveredByBonus = leftover < 0 && leftoverWithBonus >= 0
   return {
     ...figures,
     taxesWithheld: hasTaxesWithheld(journeyData),
@@ -282,7 +307,11 @@ export const getMoneyFlow = (journeyData) => {
     debtMinPayments,
     iraMonthly,
     iraPercent: getRothRate(journeyData),
+    bonus,
+    bonusMonthly,
     leftover,
+    leftoverWithBonus,
+    coveredByBonus,
     freeToInvest: leftover - iraMonthly,
     paychecksPerMonth: getPaychecksPerMonth(journeyData),
   }
@@ -330,30 +359,49 @@ export const getIncomeChangeNotice = (journeyData) => {
   if (!seen || !(Number(seen.net) > 0 || Number(seen.gross) > 0)) return null
 
   const flow = getMoneyFlow(journeyData)
+  if (!flow.net && !flow.gross && journeyData.netMonthlyIncome !== 0) return null
   const seenPercent = Number(seen.contributionPercent) || 0
   const seenRoth = seen.isRoth === true
   const seenIraPercent = Number(seen.iraPercent) || 0
 
   const payrollChanged = flow.contributionPercent !== seenPercent || flow.isRoth !== seenRoth
-  const iraChanged = flow.iraPercent !== seenIraPercent
+  // A fixed-dollar IRA change can leave the rounded percentage unchanged.
+  // Older snapshots may lack an available balance. Never invent a $0 baseline.
+  const previousIra = Number.isFinite(seen.leftover) && Number.isFinite(seen.freeToInvest)
+    ? Math.round(seen.leftover - seen.freeToInvest) : null
+  const iraChanged = previousIra == null ? flow.iraPercent !== seenIraPercent : previousIra !== flow.iraMonthly
   if (!payrollChanged && !iraChanged) return null
 
-  const previousNet = Number(seen.net) || 0
-  const previousGross = Number(seen.gross) || 0
-  const previousFree = Number(seen.freeToInvest) || 0
-  const netDelta = flow.net - previousNet
-  const grossDelta = flow.gross - previousGross
-  const freeDelta = flow.freeToInvest - previousFree
-  // An answer changed but no figure did — nothing to report. Happens when
-  // both pay figures are the person's own, so neither is derived.
-  if (Math.abs(netDelta) < 1 && Math.abs(grossDelta) < 1 && Math.abs(freeDelta) < 1) return null
+  const previousNet = Number.isFinite(seen.net) ? seen.net : null
+  const previousGross = Number.isFinite(seen.gross) ? seen.gross : null
+  const previousFree = Number.isFinite(seen.freeToInvest) ? seen.freeToInvest : null
+  const netDelta = previousNet == null ? 0 : flow.net - previousNet
+  const grossDelta = previousGross == null ? 0 : flow.gross - previousGross
+  const freeDelta = previousFree == null ? 0 : flow.freeToInvest - previousFree
+  const payMoved = payrollChanged && (Math.abs(netDelta) >= 1 || Math.abs(grossDelta) >= 1)
+  if (!payMoved && !(iraChanged && Math.abs(freeDelta) >= 1)) return null
+
+  // Use the same monthly rounding as getIncomeFigures. Include any cost
+  // edits since the last snapshot so the available balance reconciles.
+  const previousPayroll = previousGross == null ? null : Math.round(previousGross * (seenPercent / 100))
+  const previousCosts = previousNet != null && Number.isFinite(seen.leftover) ? previousNet - seen.leftover : null
+  const changes = [
+    { label: 'Gross pay', before: previousGross, now: flow.gross },
+    { label: '401(k) from pay', before: previousPayroll, now: flow.deductions },
+    { label: 'Take-home pay', before: previousNet, now: flow.net },
+    { label: 'Expenses and debt minimums', before: previousCosts, now: flow.expenses + flow.debtMinPayments },
+    { label: 'Roth IRA', before: previousIra, now: flow.iraMonthly },
+    { label: 'After expenses and Roth IRA', before: previousFree, now: flow.freeToInvest },
+  ].filter(({ before, now }) => before != null && Math.abs(now - before) >= 1)
 
   return {
     // A Roth IRA is paid out of take-home, so it never moves the pay
     // figures — only what's free at the end. A 401(k) is taken by payroll,
     // so it moves whichever pay figure was the derived one. Two different
     // things happened, and saying so is the only way the numbers make sense.
-    cause: payrollChanged && Math.abs(netDelta) + Math.abs(grossDelta) >= 1 ? 'payroll' : 'ira',
+    changes,
+    iraChanged,
+    cause: payMoved ? 'payroll' : 'ira',
     movedFigure: Math.abs(netDelta) >= 1 ? 'net' : 'gross',
     netBeforeRetirement: flow.netBeforeRetirement,
     previousNet,

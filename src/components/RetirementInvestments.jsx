@@ -77,9 +77,9 @@ function Holdings({ account, journeyData, onUpdate }) {
   )
 }
 
-export default function RetirementInvestments({ journeyData, onUpdate, onChangeView }) {
+export default function RetirementInvestments({ journeyData, onUpdate, onChangeView, workplaceOnly = false }) {
   const workplace = journeyData.hasEmployer401k === true
-  const roth = journeyData.contributesToOtherRetirementAccount === true
+  const roth = !workplaceOnly && journeyData.contributesToOtherRetirementAccount === true
   return (
     <>
       {workplace && (
@@ -89,6 +89,11 @@ export default function RetirementInvestments({ journeyData, onUpdate, onChangeV
             <li>Look for <strong>Holdings</strong> or <strong>Current investments</strong> to see what you own. A plan may have picked a default investment, such as a target-date fund.</li>
             <li>Check <strong>Future contributions</strong> or <strong>Investment elections</strong> for the funds your next paycheck will buy. Changing these choices may leave your current balance unchanged.</li>
           </ol>
+          <details className="mt-4 text-sm text-canvas-text">
+            <summary className="cursor-pointer py-2 font-medium text-plan-action">How do I compare my plan’s funds?</summary>
+            <p>Start with the options in your benefits portal. Compare the annual fees and the mix of stocks and bonds in each fund. A target-date fund can combine many investments and change its mix over time. Check whether its timeline and risk fit your retirement plans.</p>
+            <p className="mt-3">If you choose several funds, check for overlapping holdings. Review how much of each new contribution goes to each fund before saving your elections through work.</p>
+          </details>
           <FundResearch />
           <WorkplaceInvestmentCheck {...{ journeyData, onUpdate }} />
         </Panel>
@@ -99,7 +104,7 @@ export default function RetirementInvestments({ journeyData, onUpdate, onChangeV
         </Panel>
       )}
       <p className="text-sm text-canvas-muted">These records are for your plan in Monjoy. Saving here won’t change investments or schedules at your provider.</p>
-      {workplace && <Holdings account="workplace" {...{ journeyData, onUpdate }} />}
+      {workplace && !workplaceOnly && <Holdings account="workplace" {...{ journeyData, onUpdate }} />}
       {roth && <Holdings account="roth" {...{ journeyData, onUpdate }} />}
     </>
   )

@@ -1,14 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { formatRetirementRate, getContributionSummary, getMatchBeforeRothSuggestion } from '@/utils/retirementMath'
+import { formatMatchTarget, formatRetirementRate, getContributionSummary, getMatchBeforeRothSuggestion } from '@/utils/retirementMath'
 import WalkthroughStep, { walkthroughButton, walkthroughLink } from './ui/WalkthroughStep'
 
 const titles = ['Why start with your workplace plan?', 'What to ask HR or Benefits', 'Compare Roth and traditional contributions', 'Finish enrolling and check your pay']
 
-export default function Workplace401kWalkthrough({ journeyData, onEdit, onOpenInvestments, onExit }) {
+export default function Workplace401kWalkthrough({ journeyData, onEdit, onOpenInvestments, onExit, exitLabel = 'Back to Retirement dashboard' }) {
   const [step, setStep] = useState(0)
-  const { user, company, matchKnown, fullMatchContribution } = getContributionSummary(journeyData)
+  const { user, company, matchKnown, needsMatchPay, fullMatchContribution } = getContributionSummary(journeyData)
   const matchSuggestion = getMatchBeforeRothSuggestion(journeyData)
   const firstTitle = matchSuggestion?.title ?? titles[0]
 
@@ -19,7 +19,7 @@ export default function Workplace401kWalkthrough({ journeyData, onEdit, onOpenIn
       title={step === 0 ? firstTitle : titles[step]}
       onBack={step > 0 ? () => setStep(step - 1) : undefined}
       onNext={step < titles.length - 1 ? () => setStep(step + 1) : onExit}
-      nextLabel={step < titles.length - 1 ? 'Continue' : 'Back to Retirement dashboard'}
+      nextLabel={step < titles.length - 1 ? 'Continue' : exitLabel}
       secondaryActions={step === titles.length - 1 && (
         <>
           <button type="button" className={walkthroughButton} onClick={onOpenInvestments}>Review 401(k) investments</button>
@@ -33,11 +33,11 @@ export default function Workplace401kWalkthrough({ journeyData, onEdit, onOpenIn
           {company > 0 ? (
             <dl className="grid gap-3 rounded-lg border border-chrome-border bg-chrome p-4 sm:grid-cols-3">
               <div><dt className="text-sm text-canvas-muted">You contribute now</dt><dd className="font-semibold text-canvas-heading">{journeyData.userContribution === '' || journeyData.userContribution == null ? 'Unknown' : formatRetirementRate(user)}</dd></div>
-              <div><dt className="text-sm text-canvas-muted">Your contribution for the full match</dt><dd className="font-semibold text-canvas-heading">{formatRetirementRate(fullMatchContribution)}</dd></div>
+              <div><dt className="text-sm text-canvas-muted">Your contribution for the full match</dt><dd className="font-semibold text-canvas-heading">{formatMatchTarget(fullMatchContribution)}</dd></div>
               <div><dt className="text-sm text-canvas-muted">Employer adds at the full match</dt><dd className="font-semibold text-canvas-heading">{formatRetirementRate(company)}</dd></div>
             </dl>
           ) : (
-            <p>{matchKnown
+            <p>{needsMatchPay ? 'Add regular pay in Budget & Income to calculate your capped match.' : matchKnown
               ? 'You recorded no current match. You can still use the plan to save through payroll. Ask if a match starts after you’ve worked there for a certain amount of time.'
               : 'Some employers add money when you contribute. Ask whether yours offers a match and what you’d need to contribute to receive it.'}</p>
           )}
@@ -77,7 +77,7 @@ export default function Workplace401kWalkthrough({ journeyData, onEdit, onOpenIn
       )}
       {step === 3 && (
         <ol className="list-decimal space-y-2 pl-5">
-          <li>In the portal or on the form, enter the contribution you can afford. {company > 0 && `Based on your answers, ${formatRetirementRate(fullMatchContribution)} of your pay earns the full employer match. `}Choose Roth or traditional from the options available.</li>
+          <li>In the portal or on the form, enter the contribution you can afford. {company > 0 && `Based on your answers, ${formatMatchTarget(fullMatchContribution)} of your pay earns the full employer match. `}Choose Roth or traditional from the options available.</li>
           <li>See where your contributions will be invested. Compare the plan’s default investment and other options, such as a target-date fund if offered. Review the investments and fees before you choose.</li>
           <li>Submit your election. Once the deduction appears on your pay stub, update your actual contribution in Monjoy.</li>
         </ol>

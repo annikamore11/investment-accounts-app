@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /**
  * Custom hook for consistent step exit animations
@@ -15,10 +15,14 @@ export default function useStepTransition(duration = 500) {
    * @param {Function} callback - Function to call after exit animation completes
    * @param {string} dir - Direction of transition ('forward' or 'backward')
    */
+  const timer = useRef(null)
+  useEffect(() => () => clearTimeout(timer.current), [])
+
   const transitionTo = (callback, dir = 'forward') => {
     setDirection(dir)
     setIsExiting(true)
-    setTimeout(() => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
       callback()
       setIsExiting(false)
     }, duration)

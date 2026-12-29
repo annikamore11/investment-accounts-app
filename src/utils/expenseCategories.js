@@ -14,6 +14,8 @@ const categories = {
   other: 'Other',
 }
 
+const starterCategories = new Set(['rent', 'utilities', 'food', 'transportation', 'insurance', 'other'])
+
 export function expenseLabel(key, customLabels) {
   if (Object.hasOwn(categories, key)) return categories[key]
   return customLabels && Object.hasOwn(customLabels, key) ? customLabels[key] : key
@@ -21,11 +23,12 @@ export function expenseLabel(key, customLabels) {
 
 export function expenseOptions({ expenseBreakdown: saved, expenseCategoryLabels } = {}) {
   const expenseBreakdown = saved ?? {}
-  const keys = new Set([...Object.keys(categories), ...Object.keys(expenseBreakdown)])
+  const savedKeys = Object.keys(expenseBreakdown)
+  const keys = new Set([...Object.keys(categories), ...savedKeys])
   return Array.from(keys, key => ({
     key,
     label: expenseLabel(key, expenseCategoryLabels),
-    selected: Object.hasOwn(expenseBreakdown, key),
+    selected: savedKeys.length ? Object.hasOwn(expenseBreakdown, key) : starterCategories.has(key),
     amount: expenseBreakdown[key] ?? '',
   }))
 }
@@ -45,7 +48,8 @@ export function addExpenseCategory(options, name) {
 }
 
 export function expenseFields(options, needsExpenseHelp, statedTotal) {
-  const selected = options.filter(item => item.selected)
+  // A total on its own shouldn't create an empty breakdown from the starter rows.
+  const selected = options.filter(item => item.selected && (needsExpenseHelp || item.amount !== ''))
   const expenseBreakdown = Object.fromEntries(selected.map(({ key, amount }) => [key, Number(amount) || 0]))
   const expenseCategoryLabels = Object.fromEntries(
     selected.filter(({ key }) => !Object.hasOwn(categories, key)).map(({ key, label }) => [key, label])

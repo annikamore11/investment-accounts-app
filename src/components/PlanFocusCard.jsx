@@ -2,37 +2,31 @@
 
 import { useState } from 'react'
 import { ArrowRight, Compass } from 'lucide-react'
-import { RetirementSavingsAmount } from './ui/SavingsAmount'
-import { parseBalanceCents } from '@/utils/paycheckPlan'
 import OptionGrid from './ui/OptionGrid'
-import { FOCUS_OPTIONS, FOUNDATION_SECTIONS, getFocusLabel } from '@/utils/planFocus'
+import { getFocusOptions, FOUNDATION_SECTIONS, getFocusLabel } from '@/utils/planFocus'
 
-function FocusChooser({ focus, retirementBalanceCents, goalName, onSave, onCancel }) {
-  const [draft, setDraft] = useState(focus ?? {})
+export function FocusChooser({ data, cashflow, retirementKnown, onSave, onCancel, guided = false }) {
+  const focus = data.planFocus
+  const options = getFocusOptions(data, cashflow, retirementKnown)
+  const [draft, setDraft] = useState(() => options.some(option => option.value === focus?.kind) ? focus : { ...focus, kind: null })
   const change = (field, value) => setDraft((current) => ({ ...current, [field]: value }))
-  const [balance, setBalance] = useState(retirementBalanceCents == null ? '' : String(retirementBalanceCents / 100))
-  const balanceCents = parseBalanceCents(balance)
-  const balanceValid = draft.kind !== 'retirement' || balance === '' || balanceCents != null
-  const age = draft.retirementAge || ''
-  const ageIsValid = draft.kind !== 'retirement' || !age || (Number(age) >= 18 && Number(age) <= 120)
-  const options = FOCUS_OPTIONS.map((option) => option.value === 'goal' && goalName
-    ? { ...option, description: `Keep working toward ${goalName}.` }
-    : option)
 
   return (
     <form
-      className="rounded-xl bg-primary-50 p-4 sm:p-6"
+      className={guided ? 'guided-focus' : 'rounded-xl bg-primary-50 p-4 sm:p-6'}
       onSubmit={(event) => {
         event.preventDefault()
-        if (getFocusLabel(draft) && ageIsValid && balanceValid) {
-          onSave({ planFocus: draft, ...(draft.kind === 'retirement' ? { retirementBalanceCents: balanceCents } : {}) })
-        }
+        if (draft.kind) onSave({ planFocus: draft })
       }}
       aria-labelledby="focus-question"
     >
-      <h2 id="focus-question" className="text-xl font-semibold tracking-tight text-primary-900">What matters most to you right now?</h2>
-      <p className="mt-1.5 text-sm text-primary-700">Choose one focus for your next step. You can change it any time.</p>
-      <OptionGrid className="mt-4" options={options} selectedValue={draft.kind} onChange={(kind) => change('kind', kind)} groupLabel="Your focus" />
+      <h2 id="focus-question" className="text-xl font-semibold tracking-tight text-primary-900">What should come first?</h2>
+      <p className="mt-2 text-sm text-primary-700">
+        {data.paycheckPlan ? 'Choose a focus, then review your saved amounts in your paycheck plan.'
+          : 'Pick where more of your paycheck should go. You can adjust the suggested amounts before you confirm.'}
+      </p>
+      <OptionGrid columns={1} className="mt-5 [&_label]:justify-start! [&_label]:text-left! [&_label>span]:wrap-anywhere"
+        options={options} selectedValue={draft.kind} onChange={(kind) => change('kind', kind)} groupLabel="Your focus" />
 
       {draft.kind === 'security' && (
         <label className="mt-4 block text-sm font-semibold text-primary-800">
@@ -45,46 +39,22 @@ function FocusChooser({ focus, retirementBalanceCents, goalName, onSave, onCance
         </label>
       )}
 
-      {draft.kind === 'retirement' && (
-        <div className="mt-4">
-          <label className="block text-sm font-semibold text-primary-800">
-            At what age would you like work to become optional? <span className="font-normal text-primary-600">(optional)</span>
-            <input
-              className="mt-2 block w-28 rounded-lg border border-primary-300 bg-white p-2.5"
-              type="text"
-              inputMode="numeric"
-              placeholder="e.g. 60"
-              maxLength={3}
-              value={age}
-              aria-invalid={!ageIsValid}
-              aria-describedby={!ageIsValid ? 'focus-age-hint' : undefined}
-              onChange={(event) => change('retirementAge', event.target.value.replace(/\D/g, ''))}
-            />
-          </label>
-          {!ageIsValid && <p id="focus-age-hint" className="mt-1 text-sm text-rust-700">Enter an age between 18 and 120.</p>}
-          <div className="mt-4 max-w-xl">
-            <RetirementSavingsAmount value={balance} onChange={setBalance} />
-          </div>
-        </div>
-      )}
-
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button className="plan-action bg-accent-green-700 text-white disabled:opacity-50" type="submit" disabled={!draft.kind || !ageIsValid || !balanceValid}>Save my focus</button>
-        {onCancel && <button type="button" className="px-3 py-2.5 text-sm font-semibold text-primary-700" onClick={onCancel}>Cancel</button>}
+        <button className="plan-action bg-accent-green-700 text-white disabled:opacity-50" type="submit" disabled={!draft.kind}>{guided ? 'Finish priorities' : 'Save my focus'}</button>
+        {onCancel && <button type="button" className="px-3 py-2.5 text-sm font-semibold text-primary-700" onClick={onCancel}>{guided ? 'Back' : 'Cancel'}</button>}
       </div>
     </form>
   )
 }
 
-export default function PlanFocusCard({ focus, retirementBalanceCents, goalName, canChooseFocus, recommendation, onSave, onOpen }) {
+export default function PlanFocusCard({ data, cashflow, retirementKnown, canChooseFocus, recommendation, onSave, onOpen }) {
   const [editing, setEditing] = useState(false)
-  const focusLabel = getFocusLabel(focus)
+  const focus = data.planFocus
+  const focusLabel = getFocusLabel(focus, data.investingGoals?.[0]?.name)
   if (canChooseFocus && (editing || (!focusLabel && !recommendation))) {
     return (
       <FocusChooser
-        focus={focus}
-        retirementBalanceCents={retirementBalanceCents}
-        goalName={goalName}
+        {...{ data, cashflow, retirementKnown }}
         onSave={(fields) => { onSave(fields); setEditing(false) }}
         onCancel={focusLabel || recommendation ? () => setEditing(false) : undefined}
       />
