@@ -9,10 +9,10 @@ import {
 } from '@/utils/paycheckPlan'
 import { getFocusLabel, getGoalDepositAction, needsGoalFocus, priorityReason } from '@/utils/planFocus'
 import { rothLimits } from '@/utils/rothIra'
+import { goalPace } from '@/utils/goalAccount'
+import GoalPaceSummary from './GoalPaceSummary'
 import { getGoalTimeline } from '@/utils/accountSetup'
 import { PeriodToggle, TakeHomeBreakdown } from './MoneyFlow'
-import PaydayCheck from './PaydayCheck'
-import { localDay, paydayCashFlow, paydayWindow } from '@/utils/paydayCashFlow'
 import RothLimitNote from './RothLimitNote'
 import { PlanUpdateButton } from './PlanUpdateActions'
 import { formatRetirementRate, getPlannedRetirementContributions } from '@/utils/retirementMath'
@@ -121,7 +121,6 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
   const [draft, setDraft] = useState(() => toDraft(getFocusedPaycheckDraft(journeyData, cashflow, ready)))
   const [firstShare, setFirstShare] = useState(() => String(saved?.firstShare ?? 50))
   const [timingChecked, setTimingChecked] = useState(Boolean(current))
-  const [paydayDraft, setPaydayDraft] = useState(null)
   const [useUnevenSplit, setUseUnevenSplit] = useState(frequency === 'semimonthly' && saved?.firstShare != null && saved.firstShare !== 50)
 
   if (cashflow.status === 'unknown') {
@@ -150,16 +149,18 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
   const validShare = (!hasUnevenSplit || firstShare !== '') && Number.isInteger(share) && share >= 0 && share <= 100
   const valid = validAmounts && overview.bufferCents >= 0 && validShare
   const needsTiming = needsPaycheckTimingReview(cashflow, allocations) || share !== 50
-  const period = paydayDraft && paydayWindow(localDay(), paydayDraft.payday, journeyData.expenseBreakdown)
-  const paydayResult = period && paydayCashFlow(paydayDraft)
-  const timingValid = !paydayDraft || (paydayResult !== null && (paydayResult.remaining ?? 0) >= 0)
-  const canConfirm = valid && timingValid && (!needsTiming || (ready && timingChecked))
+  const canConfirm = valid && (!needsTiming || (ready && timingChecked))
   const confirmed = current && share === current.firstShare
     && buckets.every(({ id }) => current.allocations[id] === allocations[id]) && (!needsTiming || timingChecked)
   const retirement = validAmounts && retirementKnown ? getPlannedRetirementContributions(journeyData, cashflow, allocations) : null
   const goalChange = getGoalPlanChange(journeyData)
   const { monthlyTarget, savedCents } = getGoalTimeline(journeyData.investingGoals?.[0])
   const targetCents = monthlyTarget == null ? null : monthlyTarget * 100
+  const pace = goalPace(journeyData.investingGoals?.[0], allocations.goal, journeyData.goalAccountSetup)
+  const sameContribution = goalChange && goalChange.priorCents === allocations.goal
+  const covered = sameContribution && pace?.behind === false
+  const previousPace = goalChange && !sameContribution
+    ? goalPace(journeyData.investingGoals?.[0], goalChange.priorCents, journeyData.goalAccountSetup) : null
   const goalGap = targetCents != null && allocations.goal != null ? targetCents - allocations.goal : null
   const hasGoalTransfer = goal && allocations.goal > 0
   const deposit = confirmed && getGoalDepositAction(journeyData, current)
@@ -192,6 +193,7 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
         ...(tax != null && tax !== defaults.tax ? { tax } : {}),
         ...(roth !== defaults.roth ? { roth } : {}),
       },
+      goalTargetCents: targetCents,
       firstShare: share,
       basis,
       taxesWithheld: cashflow.taxesWithheld,
@@ -209,13 +211,22 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
 
       {saved && !current && (
         <div role="status" className="space-y-1 px-1 text-sm">
-          <p className="font-medium text-plan-warning">{goalChange?.message ?? 'Your plan details changed.'}</p>
-          <p className="text-canvas-muted">
-            {goalChange && `Your previous plan set aside ${formatCents(goalChange.priorCents)} a month. `}
-            Review and confirm the new amounts. Transfers at your provider won’t change automatically.
+          <p className={covered ? 'font-medium text-canvas-heading' : 'font-medium text-plan-warning'}>
+            {goalChange?.message ?? 'Your plan details changed.'}
           </p>
+          <p className="text-canvas-muted">
+            {sameContribution ? `Your planned contribution stays at ${formatCents(allocations.goal)} a month. `
+              : goalChange && `Your previous plan set aside ${formatCents(goalChange.priorCents)} a month. `}
+            Review and confirm your plan. Transfers at your provider won’t change automatically.
+          </p>
+          {previousPace?.behind && previousPace.marketNote && !pace?.marketNote && <p className="text-canvas-muted">{previousPace.marketNote}</p>}
         </div>
       )}
+
+      {goal && pace && !editing && <div className="rounded-xl border border-chrome-border bg-chrome-panel p-4 text-canvas-text">
+        <p className="mb-2 text-sm font-semibold text-plan-action">{goal}</p>
+        <GoalPaceSummary pace={pace} />
+      </div>}
 
       <div id="paycheck-editor" hidden={!editing} className="space-y-3">
         {ready && availableForGoals > 0 && (
@@ -293,6 +304,7 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
               )}
             </div>
           )}
+          {editing && pace && <div className="text-canvas-text" aria-live="polite"><GoalPaceSummary pace={pace} /></div>}
           {!validAmounts && <p role="status" className="text-sm text-plan-warning">Enter dollar amounts with up to two decimal places.</p>}
           {retirement && (
             <p className="border-t border-chrome-border pt-3 text-sm text-canvas-muted" aria-live="polite">
@@ -326,12 +338,6 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
         </section>
       </div>
 
-      <PaydayCheck rentAmount={journeyData.expenseBreakdown?.rent} draft={paydayDraft} result={paydayResult} period={period}
-        onChange={next => {
-          setPaydayDraft(next)
-          if (!confirmed) setTimingChecked(false)
-        }} />
-
       {validAmounts && (
         <section className="divide-y divide-chrome-border rounded-xl border border-chrome-border/70 px-4">
           <details>
@@ -354,8 +360,8 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
         )}
         {ready && valid && needsTiming && !confirmed && (
           <label className="flex items-start gap-2 text-sm text-canvas-text">
-            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-plan-action" disabled={!timingValid} checked={timingChecked} onChange={(event) => setTimingChecked(event.target.checked)} />
-            {paydayResult ? `I’ve left at least ${formatCents(paydayResult.needed)} in checking until my next payday.` : 'I’ve left enough in checking for bills until my next payday.'}
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-plan-action" checked={timingChecked} onChange={(event) => setTimingChecked(event.target.checked)} />
+            I’ve left enough in checking for bills until my next payday.
           </label>
         )}
         <div className="flex flex-wrap items-center gap-3">

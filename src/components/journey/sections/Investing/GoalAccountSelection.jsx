@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import AccountSetupQuestion from '@/components/ui/AccountSetupQuestion'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
@@ -18,11 +19,6 @@ const transferOptions = [
   { value: false, label: 'Keep it here for now' },
 ]
 
-const walkthroughOptions = [
-  { value: true, label: 'Yes, add to my plan' },
-  { value: false, label: 'No, I’ll manage it myself' },
-]
-
 export default function GoalAccountSelection({ journeyData, updateJourneyData, nextStep }) {
   const { isExiting, transitionTo } = useStepTransition()
   const goal = journeyData.investingGoals?.[0]
@@ -30,12 +26,9 @@ export default function GoalAccountSelection({ journeyData, updateJourneyData, n
   const existing = saved?.status === 'ready' || saved?.moveToFidelity != null
   const [hasAccount, setHasAccount] = useState(saved ? existing : null)
   const { atFidelity, fidelityHint, cash, managed } = getGoalSetupOptions(journeyData)
-  const walkthroughQuestion = cash ? 'Add a Fidelity cash account walkthrough to your plan?'
-    : managed ? 'Add a Fidelity Go walkthrough to your plan?'
-      : 'Add a Fidelity brokerage account walkthrough to your plan?'
+  const account = cash ? 'a Fidelity cash account' : managed ? 'a Fidelity Go account' : 'a Fidelity brokerage account'
   const [addWalkthrough, setAddWalkthrough] = useState(
-    !existing && saved?.type === (cash ? 'cash' : 'brokerage') && ['pending', 'later'].includes(saved.status)
-      ? saved.status === 'pending' : null
+    existing || saved?.type !== (cash ? 'cash' : 'brokerage') || saved?.status !== 'later'
   )
   const [location, setLocation] = useState(existing ? saved.location || '' : '')
   const [moveToFidelity, setMoveToFidelity] = useState(saved?.moveToFidelity ?? null)
@@ -92,14 +85,7 @@ export default function GoalAccountSelection({ journeyData, updateJourneyData, n
       {hasAccount === false && (
         <div className="mt-5">
           {atFidelity && <p className="mb-3 text-sm leading-relaxed text-primary-700">{fidelityHint}</p>}
-          <StepPrompt label={walkthroughQuestion} />
-          <OptionGrid options={walkthroughOptions} groupLabel={walkthroughQuestion}
-            selectedValue={addWalkthrough} onChange={setAddWalkthrough} />
-          <p className="mt-2 text-sm text-primary-700">
-            {addWalkthrough === false
-              ? 'You can add the guide later in Investing.'
-              : 'We’ll show you how to open the account during setup. Nothing opens here.'}
-          </p>
+          <AccountSetupQuestion account={account} value={addWalkthrough} onChange={setAddWalkthrough} />
         </div>
       )}
       <StepNavigation

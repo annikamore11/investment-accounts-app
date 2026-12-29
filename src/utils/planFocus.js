@@ -57,6 +57,9 @@ function goalProgress(goal) {
 }
 
 export function getFocusOptions(data, flow, retirementKnown) {
+  if (['shortfall', 'balanced'].includes(flow.status)) {
+    return [{ value: 'auto', label: 'Make room in my budget', description: 'Start with regular bills and cards you’re paying off.' }]
+  }
   const priority = getPaycheckPriorities(data, flow, retirementKnown)
   const { saved, rate, caps } = priority
   const goal = data.investingGoals?.[0]

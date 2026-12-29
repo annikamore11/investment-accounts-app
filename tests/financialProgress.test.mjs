@@ -3,6 +3,7 @@ import test from 'node:test'
 import { getBudgetCashflow } from '@/utils/budgetMath'
 import { getFinancialProgress } from '@/utils/financialProgress'
 import { getFlightPlan } from '@/utils/flightPlan'
+import { getPlanStatus, implementationFields } from '@/utils/planStatus'
 import { getPaycheckPlanBasis } from '@/utils/paycheckPlan'
 
 const budgetQuestions = ['Work and age', 'Monthly spending', 'Debt', 'Income']
@@ -121,17 +122,39 @@ test('the tax rung is reached by actually setting the money aside, not by answer
     ...selfEmployed,
     paycheckPlan: { basis: getPaycheckPlanBasis(selfEmployed, cashflow), firstShare: 50, allocations: { tax } },
   })
+  const report = tax => {
+    const data = confirm(tax)
+    const { items } = getPlanStatus(data, cashflow, data.paycheckPlan.allocations)
+    return { ...data, ...implementationFields(data, items, { tax }) }
+  }
+  assert.equal(checkpoint(confirm(owed), sections, label).reached, false)
   // Short of the estimate is not reached — a partial set-aside is the April
   // bill this rung exists to prevent.
-  assert.equal(checkpoint(confirm(owed - 1), sections, label).reached, false)
-  assert.equal(checkpoint(confirm(owed), sections, label).reached, true)
-  assert.equal(checkpoint(confirm(owed + 50000), sections, label).reached, true)
+  assert.equal(checkpoint(report(owed - 1), sections, label).reached, false)
+  assert.equal(checkpoint(report(owed), sections, label).reached, true)
+  assert.equal(checkpoint(report(owed + 50000), sections, label).reached, true)
 
   // An unanswered Income step leaves nothing to size the set-aside against.
-  assert.equal(checkpoint(confirm(owed), [], label).reached, false)
+  assert.equal(checkpoint(report(owed), [], label).reached, false)
 
   // And the rung is not satisfied by a plan that has gone stale: the basis
   // changes with the figures it was built from, so a pay rise reopens it.
-  const stalePlan = { ...confirm(owed), grossMonthlyIncome: 7000 }
+  const stalePlan = { ...report(owed), grossMonthlyIncome: 7000 }
   assert.equal(checkpoint(stalePlan, sections, label).reached, false)
+})
+
+test('the retirement score changes with reported contributions, independent of a confirmed split', () => {
+  const sections = [section('budget', budgetQuestions), section('retirement', ['Other retirement savings', '401(k) details'])]
+  const data = { grossMonthlyIncome: 6000, netMonthlyIncome: 4300, monthlyExpenses: 2000, hasDebt: false,
+    hasEmployer401k: true, userContribution: 7.5, companyMatch: 0, contributesToOtherRetirementAccount: false }
+  const cashflow = getBudgetCashflow(data)
+  const allocations = { retirement: 45000, emergency: 5000 }
+  const confirmed = { ...data, paycheckPlan: { firstShare: 50, allocations, basis: getPaycheckPlanBasis(data, cashflow) } }
+  const { items } = getPlanStatus(confirmed, cashflow, allocations)
+  const label = 'Reach the plan’s retirement savings target'
+  const reached = current => checkpoint({ ...confirmed, ...implementationFields(confirmed, items, current) }, sections, label).reached
+  assert.equal(checkpoint(confirmed, sections, label).reached, false)
+  assert.equal(reached({ emergency: 5000, retirement: 0 }), false)
+  assert.equal(reached({ emergency: 0, retirement: 45000 }), true)
+  assert.equal(reached({ emergency: 5000, retirement: 44999 }), false)
 })

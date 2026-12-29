@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import StepContainer from '@/components/ui/StepContainer'
 import StepPrompt from '@/components/ui/StepPrompt'
+import AccountSetupQuestion from '@/components/ui/AccountSetupQuestion'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
 import useStepTransition from '@/hooks/useStepTransition'
@@ -46,15 +47,14 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
   )
   const selectedAccount = hasEmergencyFund && emergencyAccount(accountType)
   const showChoice = hasEmergencyFund && offerFidelityMove(accountType)
-  const [choice, setChoice] = useState(() => {
-    if (hasEmergencyFund) return journeyData.moveToFidelity ?? null
-    return hasEmergencyFund === false && journeyData.emergencyAccountSetupDeferred === false
-  })
+  const [addWalkthrough, setAddWalkthrough] = useState(journeyData.emergencyAccountSetupDeferred !== true)
+  const [moveToFidelity, setMoveToFidelity] = useState(journeyData.moveToFidelity ?? null)
   const [balance, setBalance] = useState(journeyData.emergencyFundCurrentAmount ?? '')
   const { isExiting, transitionTo } = useStepTransition()
 
   const handleNext = () => {
-    updateJourneyData(emergencyAccountFields(journeyData, hasEmergencyFund, accountType, balance, choice))
+    const wantsGuide = hasEmergencyFund ? moveToFidelity : addWalkthrough
+    updateJourneyData(emergencyAccountFields(journeyData, hasEmergencyFund, accountType, balance, wantsGuide))
     transitionTo(nextStep)
   }
 
@@ -70,10 +70,7 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
       <OptionGrid
         options={accountOptions}
         selectedValue={hasEmergencyFund}
-        onChange={(answer) => {
-          setHasEmergencyFund(answer)
-          setChoice(answer ? null : false)
-        }}
+        onChange={setHasEmergencyFund}
         groupLabel="Do you already have an account for emergencies?"
       />
 
@@ -87,7 +84,7 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
             value={accountType}
             onChange={(event) => {
               setAccountType(event.target.value)
-              setChoice(null)
+              setMoveToFidelity(null)
             }}
             required
             className="w-full min-w-0 rounded-lg border border-primary-300 bg-onboarding-field p-3 text-base font-medium text-primary-900"
@@ -109,13 +106,11 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
       )}
 
       {hasEmergencyFund === false && (
-        <label className="mt-5 flex cursor-pointer items-start gap-3 text-sm leading-relaxed text-primary-700">
-          <input type="checkbox" checked={choice === true} onChange={e => setChoice(e.target.checked)} className="mt-1 size-4 shrink-0 accent-accent-green-700" />
-          Add a Fidelity emergency savings walkthrough to my plan.
-        </label>
+        <AccountSetupQuestion account="a Fidelity emergency savings account"
+          value={addWalkthrough} onChange={setAddWalkthrough} />
       )}
       {showChoice && (
-        <FidelityChoice account={selectedAccount} choice={choice} onChange={setChoice} />
+        <FidelityChoice account={selectedAccount} choice={moveToFidelity} onChange={setMoveToFidelity} />
       )}
 
       {hasEmergencyFund !== null && <SavingsComparison onboarding />}
@@ -123,7 +118,7 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
       <StepNavigation
         onBack={prevStep}
         onNext={handleNext}
-        canGoNext={(hasEmergencyFund === false || Boolean(selectedAccount)) && (!showChoice || choice !== null)}
+        canGoNext={(hasEmergencyFund === false || Boolean(selectedAccount)) && (!showChoice || moveToFidelity !== null)}
         isExiting={isExiting}
       />
     </StepContainer>

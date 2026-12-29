@@ -1,19 +1,19 @@
-import { Briefcase, ChevronDown, CreditCard, Gift, Receipt } from 'lucide-react'
+import { Briefcase, ChevronDown, CreditCard, Gift, Receipt, PiggyBank, Flag } from 'lucide-react'
 
 const CHECK_INS = [
   {
-    title: 'Changed jobs?',
+    title: 'Started a new job?',
     description: 'Review your pay and workplace retirement benefits.',
     Icon: Briefcase,
     step: 'Work and age',
-    action: 'Update work details',
+    action: 'Update work details and pay',
   },
   {
-    title: 'Got a bonus or commission?',
-    description: 'See which step on your Flight Path could use the extra money.',
+    title: 'Got a raise or promotion?',
+    description: 'Update your income to see how your plan changes.',
     Icon: Gift,
     step: 'Income',
-    action: 'Update pay, bonus, or commission',
+    action: 'Update income',
   },
   {
     title: 'Monthly bills changed?',
@@ -27,33 +27,39 @@ const CHECK_INS = [
     description: 'Update your balances and see what comes next on your plan.',
     Icon: CreditCard,
     step: 'Debt',
-    action: 'Update debts',
+    action: 'Update debt payments',
   },
 ]
 
-// `bare` hands back just the four prompts, for a caller that owns the
-// row and the disclosure around them — see the "More on your plan" list
-// in FlightPlanDashboard.jsx.
-export default function PlanCheckIn({ onSelect, collapsed = false, bare = false }) {
-  const title = onSelect && !collapsed ? 'Update your plan after a life change' : 'When to update your plan'
+export default function PlanCheckIn({ onSelect, includeSavings = false, goalName, expanded = false }) {
+  const items = [...CHECK_INS]
+  if (includeSavings) {
+    items.push({ title: 'Reached a savings milestone?', action: 'Update emergency savings', Icon: PiggyBank, section: 'emergencyFund', step: 'Your goal' })
+    items.push({
+      title: 'Have a new savings goal?',
+      action: goalName ? 'Update or replace ' + goalName : 'Set a goal',
+      Icon: Flag, section: 'investing', step: 'Your goal',
+    })
+  }
   const rows = (
     <ul className="grid gap-x-6 sm:grid-cols-2">
-      {CHECK_INS.map(({ title: prompt, description, Icon, step, action }) => (
-        <li key={step} className="border-t border-chrome-border">
+      {items.map(({ title: prompt, description, Icon, step, action, section = 'budget' }) => (
+        <li key={section + step} className="border-t border-chrome-border">
           {onSelect ? (
             <button
               type="button"
-              onClick={() => onSelect(step)}
+              onClick={() => onSelect(section, step)}
               className="group flex min-h-14 w-full items-center gap-3 rounded-md px-2 py-2.5 text-left hover:bg-chrome-hover"
             >
-              <span className="min-w-0 flex-1">
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-plan-action" />
+              <span className="min-w-0 flex-1 wrap-anywhere">
                 <span className="block text-sm font-medium text-canvas-heading">{prompt}</span>
                 <span className="mt-0.5 block text-xs text-plan-action group-hover:underline">{action}</span>
               </span>
             </button>
           ) : (
             <div className="flex items-start gap-3 px-2 py-3">
-              {!bare && <Icon className="mt-1 size-4 shrink-0 text-canvas-muted" aria-hidden="true" />}
+              <Icon className="mt-1 size-4 shrink-0 text-canvas-muted" aria-hidden="true" />
               <div className="min-w-0">
                 <h3 className="text-sm font-medium text-canvas-heading">{prompt}</h3>
                 <p className="mt-1 text-xs leading-relaxed text-canvas-muted">{description}</p>
@@ -65,20 +71,15 @@ export default function PlanCheckIn({ onSelect, collapsed = false, bare = false 
     </ul>
   )
 
-  if (bare) return rows
+  if (expanded) return rows
 
-  return collapsed ? (
-    <details className="group/check-in border-t border-chrome-border">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-md px-2 text-sm font-medium text-canvas-muted hover:bg-chrome-hover hover:text-canvas-heading [&::-webkit-details-marker]:hidden">
-        {title}
-        <ChevronDown className="size-4 shrink-0 group-open/check-in:rotate-180" aria-hidden="true" />
-      </summary>
-      {rows}
-    </details>
-  ) : (
-    <section aria-labelledby="plan-check-in-title">
-      <h2 id="plan-check-in-title" className="mb-2 text-lg font-semibold tracking-tight text-canvas-heading">{title}</h2>
-      {rows}
-    </section>
-  )
+  return <details className="group/check-in border-y border-chrome-border">
+    <summary className="flex min-h-16 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-plan-action [&::-webkit-details-marker]:hidden">
+      <span>{onSelect ? 'Quick updates' : 'When to update your plan'}
+        {onSelect && <span className="mt-1 block text-[13px] font-normal text-canvas-muted">{includeSavings ? 'Reached a goal, changed jobs or paid off a debt?' : 'New job, raise, debt payoff or a change in expenses'}</span>}
+      </span>
+      <ChevronDown className="size-4 shrink-0 group-open/check-in:rotate-180" aria-hidden="true" />
+    </summary>
+    {rows}
+  </details>
 }

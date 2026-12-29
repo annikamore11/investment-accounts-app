@@ -1,9 +1,9 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ChartNoAxesCombined, Check, ChevronDown, Flag, PiggyBank, ShieldCheck, Wallet } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
+import { ArrowLeft, ArrowRight, ChartNoAxesCombined, Flag, PiggyBank, ShieldCheck, Wallet } from 'lucide-react'
 import { getSectionState, settleStepFields } from '@/utils/sectionFlow'
-import { chapters, chapterIndex, chapterSteps, INTRO } from '@/utils/guidedPlan'
+import { chapters, chapterIndex, chapterSteps, INTRO, snapshotPath } from '@/utils/guidedPlan'
 import { getTotalExpenses } from '@/utils/budgetMath'
 import { getFinancialProgress } from '@/utils/financialProgress'
 import { getGoalAccountType, getGoalTimeline } from '@/utils/accountSetup'
@@ -11,6 +11,8 @@ import { formatCents } from '@/utils/paycheckPlan'
 import { getMatchBeforeRothSuggestion } from '@/utils/retirementMath'
 import { StepChromeProvider } from './ui/StepChromeContext'
 import { FocusChooser } from './PlanFocusCard'
+import GuideSteps from './GuideSteps'
+import { BudgetPatternQuestion } from './CashFlowPlan'
 import GuidedSummary from './GuidedSummary'
 import HeroBackdrop from './HeroBackdrop'
 
@@ -27,56 +29,35 @@ const shortName = {
 function Navigation({ id, section, names, position, go, leave }) {
   const current = chapterIndex(id)
   const Icon = chapterIcons[id]
-  const [expanded, setExpanded] = useState(false)
   const slides = [INTRO, ...names].map((name, index) => {
     const i = index - 1
     const skipped = section?.skipped.includes(i)
     const done = name === INTRO ? position >= 0 : section?.answered.includes(i)
     const status = i === position ? 'current' : skipped ? 'skipped' : done ? 'complete' : 'upcoming'
     const enabled = i !== position && (!section || section.done || i <= section.resumeStep)
-    return { name, status, enabled, skipped }
+    return { name, label: shortName[name] || name, status, enabled, skipped }
   })
   return (
     <header className="guide-header">
       <div className="flex items-center justify-between gap-2">
         <h1 tabIndex={-1} className="text-sm font-semibold text-canvas-heading outline-none">
           <Icon className="size-5 shrink-0" aria-hidden="true" />
-          <span className="sr-only">Section {current + 1} of {chapters.length}</span>
+          {id !== 'budget' && <span className="sr-only">Section {current + 1} of {chapters.length}</span>}
           {chapters[current][1]}
         </h1>
         <button type="button" onClick={leave} className="guide-link shrink-0">Back to overview</button>
       </div>
-      <nav aria-label="Steps in this chapter" className="guide-steps">
-        <button type="button" className="guide-disclosure" aria-expanded={expanded} aria-controls="chapter-steps" onClick={() => setExpanded(!expanded)}>
-          <span className="guide-track" aria-hidden="true">
-            {slides.map(({ name, status }) => <span key={name} data-status={status} />)}
-          </span>
-          Steps
-          <span className="sr-only">Current step {position + 2} of {slides.length}, {slides[position + 1].name}</span>
-          <ChevronDown className="size-4" aria-hidden="true" />
-        </button>
-        <ol id="chapter-steps" data-expanded={expanded}>
-          {slides.map(({ name, status, enabled, skipped }) => (
-            <li key={name} data-status={status}>
-              <button type="button" aria-current={status === 'current' ? 'step' : undefined}
-                disabled={!enabled} onClick={() => go(id, name)}>
-                <span>{shortName[name] || name}{skipped && ' (skipped)'}</span>
-                {status === 'complete' && <Check className="size-4 shrink-0" strokeWidth={2.5} aria-label="Complete" />}
-              </button>
-            </li>
-          ))}
-        </ol>
-      </nav>
+      <GuideSteps slides={slides} onSelect={i => go(id, slides[i].name)} />
     </header>
   )
 }
 
-function introduction(id, data) {
+function introduction(id, data, flow) {
   switch (id) {
     case 'budget':
       return ['Let’s start with your budget.',
         'We’ll look at what you earn, what you spend and what you owe.',
-        'That will show us how much you have left each month and give you your starting financial score.']
+        'We’ll use those numbers to find your first step.']
     case 'emergencyFund': {
       const monthly = getTotalExpenses(data)
       return ['What if a surprise bill came up?',
@@ -96,14 +77,17 @@ function introduction(id, data) {
         'Investing means buying things like stocks or bonds. Your money has a chance to grow, but it can lose value too.',
         'Tell us how much you need, when you’ll need it and where you’re saving now. We’ll use that to work out a monthly target.']
     case 'priorities':
+      if (['shortfall', 'balanced'].includes(flow.status)) return ['Let’s start with everyday expenses.',
+        'Your action plan will start with making room in your monthly budget.',
+        'You can choose a savings goal when there’s room.']
       return ['Let’s choose what comes first.',
         'You might want to build your emergency fund and save for retirement at the same time.',
         'Pick one goal to give a little extra attention. We’ll use it to suggest how to split your next paycheck.']
   }
 }
 
-function ChapterIntro({ id, data, onContinue }) {
-  const [title, explanation, next] = introduction(id, data)
+function ChapterIntro({ id, data, flow, onContinue }) {
+  const [title, explanation, next] = introduction(id, data, flow)
   return (
     <section className="relative isolate overflow-hidden rounded-[18px] p-6 text-white sm:p-10 lg:p-14">
       <HeroBackdrop fullHeight section />
@@ -140,7 +124,9 @@ function GuidedQuestion({ section, position, data, go, back, onUpdate, summary, 
       return
     }
     let next = position + 1
-    if (id === 'investing') while (fresh.settled.has(next)) next++
+    if (id === 'investing' || (id === 'retirement' && !section.done)) {
+      while (fresh.settled.has(next)) next++
+    }
     if (next >= fresh.total && !fresh.done) next = fresh.resumeStep
     if (id === 'budget' && next === fresh.total) onUpdate('keystoneUnlockSeen', true)
     go(id, chapterSteps(fresh, id)[next], { returnTo })
@@ -149,7 +135,7 @@ function GuidedQuestion({ section, position, data, go, back, onUpdate, summary, 
     renderSummary: summary,
     onBack: back,
     canGoBack: !!back,
-    nextLabel: returnTo ? 'Save and return' : id === 'budget' && step.name === 'Income' ? 'See my starting score'
+    nextLabel: returnTo ? 'Save and return' : id === 'budget' && step.name === 'Income' ? 'Review my budget'
       : id === 'investing' ? 'Continue' : undefined,
     onSkip: !returnTo && step.skippable && !section.answered.includes(position) ? () => advance(true) : undefined,
     skipNote: step.skipNote,
@@ -169,8 +155,7 @@ const Forward = ({ children, onClick }) => (
 
 function chapterReport(id, data, flow) {
   if (id === 'budget') {
-    if (flow.status === 'unknown') return ['Your first milestones', 'Add your pay when you have it. For now, we can use your spending to set a savings goal.']
-    if (flow.status === 'shortfall') return ['Your expenses are above your pay', 'Your monthly shortfall is ' + formatCents(-flow.availableCents) + '. Review your budget or continue to record your goals.']
+    if (flow.status === 'unknown' || !flow.hasDebtInfo) return ['Your monthly budget', 'Fill in missing details when you have them. We’ll start with your regular income and expenses.']
     return ['Here’s where you stand.', 'You have ' + formatCents(flow.availableCents) + ' left each month after the expenses you shared. We’ll use your budget to size your emergency fund.']
   }
   if (id === 'emergencyFund') {
@@ -209,10 +194,14 @@ export default function GuidedPlan({ cursor, journeyData: data, onUpdate, sectio
   const backButton = back && <button className="guide-link" type="button" onClick={back}><ArrowLeft className="size-4" /> Back</button>
   const edit = (chapter, name) => go(chapter, name, { returnTo: { id, step } })
   function content() {
-    if (step === INTRO) return <ChapterIntro id={id} data={data} onContinue={() => go(id, names[0])} />
+    if (step === INTRO) return <ChapterIntro id={id} data={data} flow={cashflow} onContinue={() => go(id, names[0])} />
     if (section && position < section.total) return (
       <GuidedQuestion {...{ section, position, data, go, back, onUpdate, summary, returnTo }} />
     )
+    if (id === 'budget' && snapshotPath(section, cashflow) === 'cash') {
+      return <BudgetPatternQuestion flow={cashflow} pattern={data.budgetPattern} backButton={backButton}
+        onSave={budgetPattern => finish(id, { budgetPattern })} />
+    }
     if (section) {
       const [title, detail] = chapterReport(id, data, cashflow)
       return (

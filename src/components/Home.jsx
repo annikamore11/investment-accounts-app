@@ -11,7 +11,7 @@ import { saveJourneyToDatabase, deleteJourneyFromDatabase } from '@/utils/Journe
 import { getAccountSetupAction, hasRothIraAnswer, needsRetirementAccount, needsWorkplace401kSetup } from '@/utils/accountSetup'
 import { readGuestJourney, writeGuestJourney, clearGuestJourney } from '@/utils/guestJourney'
 import { getFlightPlan, TOPIC_LABELS } from '@/utils/flightPlan'
-import { SECTION_CONFIGS, INITIAL_JOURNEY_DATA } from './journey/sections'
+import { INITIAL_JOURNEY_DATA } from './journey/sections'
 import {
   KEYSTONE_SECTION_ID,
   SECTION_META,
@@ -23,16 +23,18 @@ import {
   preserveRetirementProgress,
 } from '@/utils/sectionFlow'
 import { hasLegacyProgress, rebuildProgressFromAnswers } from '@/utils/migrateProgress'
-import { getPaycheckPlanState } from '@/utils/paycheckPlan'
+import { formatCents, getPaycheckPlanState } from '@/utils/paycheckPlan'
 import { getBudgetCashflow, getIncomeChangeNotice, getIncomeFiguresSnapshot } from '@/utils/budgetMath'
 import { getDashboardValues, previousDashboardValues } from '@/utils/dashboardMetrics'
 import AppSidebar, { useSidebarPin } from './AppSidebar'
 import SectionFlow from './SectionFlow'
 import GuidedPlan from './GuidedPlan'
 import GuidedHome from './GuidedHome'
+import { getPlanStatus } from '@/utils/planStatus'
 import { getActionPlan } from '@/utils/actionPlan'
 import ActionPlan from './ActionPlan'
-import { guidedChecklist, INTRO, resumeGuidedPlan } from '@/utils/guidedPlan'
+import CashFlowPlan from './CashFlowPlan'
+import { guidedChecklist, INTRO, resumeGuidedPlan, snapshotPath } from '@/utils/guidedPlan'
 import SectionUnlockReveal from './SectionUnlockReveal'
 import { ProfileBar } from './user/AccountMenu'
 import NotificationsBell from './NotificationsBell'
@@ -134,7 +136,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
   // components the journey itself shows inline; opened from here instead,
   // once there's a real plan to act on.
   const [activeGuide, setActiveGuide] = useState(null)
+  const [changeSummary, setChangeSummary] = useState(null)
   const [completedChapter, setCompletedChapter] = useState(null)
+  const [milestoneSection, setMilestoneSection] = useState(null)
   const [homeView, setHomeView] = useState(() => searchParams.get('start') === 'plan' || searchParams.get('topic') === 'answers' ? 'overview' : null)
   // Account settings links to the same destinations using ?topic=.
   const saved = journeyDataOverride || { ...INITIAL_JOURNEY_DATA, ...savedJourney }
@@ -146,7 +150,12 @@ function AppHome({ user, savedJourney, persist, reset }) {
 
   const sectionStates = getAllSectionStates(journeyData)
   const checklist = guidedChecklist(journeyData, sectionStates)
-  const onboardingComplete = checklist.every(item => item.done)
+  const { cashflow, retirementKnown, confirmedPlan } = getPaycheckPlanState(journeyData, sectionStates)
+  const path = snapshotPath(sectionStates[0], cashflow)
+  const fullSnapshot = checklist.every(item => item.done)
+  const [existingPlan, setExistingPlan] = useState(false)
+  const cashFirst = (path === 'cash' || path === 'review') && !(existingPlan && fullSnapshot)
+  const onboardingComplete = cashFirst || fullSnapshot
   const [activeTopic, setActiveTopic] = useState(() => {
     const topic = searchParams.get('topic')
     if (topic === 'glossary') return topic
@@ -158,7 +167,8 @@ function AppHome({ user, savedJourney, persist, reset }) {
     if (activeTopic || start !== 'budget') return null
     if (!journeyData.guidedPlan && checklist[0].done) return null
     const cursor = resumeGuidedPlan(journeyData, sectionStates)
-    return cursor && { ...cursor, guided: true }
+    if (cashFirst && cursor?.id !== 'budget') return null
+    return cursor && { ...cursor, guided: true, pathBefore: path }
   })
 
   // Consume one-time shortcuts and discard blocked links so they cannot
@@ -174,7 +184,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
 
   const [topicView, setTopicView] = useState(null)
   // Set when a section finishes and there's something to celebrate.
-  const [unlockReveal, setUnlockReveal] = useState(null)
+  const [unlockReveal, setUnlockReveal] = useState(false)
   const mainContentRef = useRef(null)
   const latestJourneyData = useRef(null)
   const returnToUpdate = useRef(null)
@@ -285,17 +295,27 @@ function AppHome({ user, savedJourney, persist, reset }) {
   // no route change, no separate shell, just another view in the same
   // page — so answering a question and reading the dashboard feel like
   // the same product rather than two.
-  const openSectionFlow = (sectionId, stepIndex = null, { reviewing = false, returnHome = false, replay = null } = {}) => {
+  const openSectionFlow = (sectionId, stepIndex = null, { reviewing = false, returnHome = false, replay = null, jobChange = false } = {}) => {
     const stepName = reviewing ? sectionStates.find(({ id }) => id === sectionId)?.steps[stepIndex]?.name : null
     setActiveGuide(null)
     setActiveTopic(null)
-    setActiveSection({ id: sectionId, startStep: stepIndex, reviewing, replay, stepName, returnHome, topicView: activeTopic === sectionId ? topicView : null })
+    setActiveSection({ id: sectionId, startStep: stepIndex, reviewing, replay, stepName, returnHome, cashFirst, jobChange, pathBefore: path,
+      previousRoom: cashflow.hasDebtInfo && cashflow.status !== 'unknown' ? cashflow.availableCents : null, topicView: activeTopic === sectionId ? topicView : null })
     toTop()
   }
 
   const reviewSectionAnswer = (sectionId, stepIndex, { returnHome = false } = {}) => openSectionFlow(sectionId, stepIndex, { reviewing: true, returnHome })
 
+  const editPlan = (id, name) => {
+    const index = sectionStates.find(section => section.id === id)?.steps.findIndex(step => step.name === name)
+    if (index >= 0) openSectionFlow(id, index, { reviewing: true, returnHome: true, jobChange: name === 'Work and age' })
+  }
+
   const handleGoToTopic = (topicId, view = null) => {
+    setChangeSummary(null)
+    setUnlockReveal(false)
+    if (!topicId) setExistingPlan(false)
+    if (!activeSection?.returnHome) setMilestoneSection(null)
     setCompletedChapter(null)
     setHomeView(topicId === 'answers' ? 'overview' : null)
     setActiveGuide(null)
@@ -359,6 +379,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
     writeSeq.current += 1
     setWriteFailure(null)
     latestJourneyData.current = INITIAL_JOURNEY_DATA
+    setMilestoneSection(null)
     setJourneyDataOverride(INITIAL_JOURNEY_DATA)
     setHomeView(null)
     setCompletedChapter(null)
@@ -367,9 +388,11 @@ function AppHome({ user, savedJourney, persist, reset }) {
     setActiveGuide(null)
     setTopicView(null)
     setShowResetConfirm(false)
+    setChangeSummary(null)
+    setExistingPlan(false)
+    setUnlockReveal(false)
   }
 
-  const { cashflow, retirementKnown, confirmedPlan } = getPaycheckPlanState(journeyData, sectionStates)
   // Take-home and gross are worked out live from whichever figure the
   // person gave us, so an answer in a later section can move one of them.
   // This is non-null until the comparison has been viewed — see
@@ -393,7 +416,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
         }]
       : []),
     ...sectionStates.flatMap((state) => {
-      if (!state.unlocked) return []
+      if (!state.unlocked || (cashFirst && state.id !== KEYSTONE_SECTION_ID)) return []
       const reviewCount = state.reviewSteps?.length ?? 0
       // The income notice already speaks for the keystone section.
       if (incomeNotice && state.id === KEYSTONE_SECTION_ID) return []
@@ -433,8 +456,19 @@ function AppHome({ user, savedJourney, persist, reset }) {
   }) : null
 
   const actionPlan = getActionPlan(journeyData, confirmedPlan)
+  const report = getPlanStatus(journeyData, cashflow, confirmedPlan?.allocations)
   const openAction = step => handleGoToTopic('actions', step)
   const finishAction = step => {
+    // The last schedule and navigation can happen in the same event.
+    const data = latestJourneyData.current || journeyData
+    const confirmed = getPaycheckPlanState(data, getAllSectionStates(data)).confirmedPlan
+    if (!actionPlan.completed && confirmed && getActionPlan(data, confirmed).completed) {
+      const status = getPlanStatus(data, cashflow, confirmed.allocations)
+      if (status.items.length && !status.status) {
+        openAction('implementation')
+        return
+      }
+    }
     handleGoToTopic(null)
     setCompletedChapter(step)
   }
@@ -443,12 +477,25 @@ function AppHome({ user, savedJourney, persist, reset }) {
   const showOverview = !onboardingComplete || homeView === 'overview'
   const onOverview = showOverview && !activeSection && !activeTopic && !activeGuide && !unlockReveal
   const goGuided = (id, step, options = {}) => {
+    // A saved return link can point beyond Budget even after an edit
+    // removes the surplus. Recheck the latest answers before changing chapters.
+    if (id !== 'budget' && !existingPlan) {
+      const latest = latestJourneyData.current || journeyData
+      const budget = getSectionState('budget', latest)
+      const nextPath = snapshotPath(budget, getBudgetCashflow(latest, budget))
+      if (nextPath === 'cash' || nextPath === 'review') {
+        updateJourneyData('guidedPlan', null)
+        handleGoToTopic(null)
+        return
+      }
+    }
+    setUnlockReveal(false)
     setCompletedChapter(null)
     setHomeView(null)
     const review = guided && activeSection.id === id ? activeSection.review : checklist.find(item => item.id === id)?.done
     const cursor = { id, step, ...(options.returnTo ? { returnTo: options.returnTo } : {}) }
     updateJourneyData('guidedPlan', cursor)
-    setActiveSection({ ...cursor, guided: true, review })
+    setActiveSection({ ...cursor, guided: true, review, pathBefore: guided ? activeSection.pathBefore : path })
     setActiveTopic(null)
     setActiveGuide(null)
     setTopicView(null)
@@ -457,9 +504,10 @@ function AppHome({ user, savedJourney, persist, reset }) {
   const finishGuided = (id, fields = {}) => {
     const updated = { ...journeyData, ...fields }
     const items = guidedChecklist(updated, sectionStates)
-    const next = items.find(item => !item.done)
-    updateJourneyData({ ...fields, guidedPlan: next?.cursor ?? null })
-    handleGoToTopic(next ? 'answers' : null)
+    const next = !cashFirst && items.find(item => !item.done)
+    updateJourneyData({ ...fields, ...(path === 'growth' && journeyData.budgetPattern && { budgetPattern: null }), guidedPlan: next?.cursor ?? null })
+    handleGoToTopic(next ? 'answers' : fields.budgetPattern ? 'actions' : null)
+    if (id === 'budget' && path === 'growth' && !fullSnapshot && (activeSection.pathBefore !== path || !activeSection.review)) setUnlockReveal(true)
     if (!activeSection.review) setCompletedChapter(id)
   }
   const startSetup = (id, index, options) => {
@@ -486,6 +534,35 @@ function AppHome({ user, savedJourney, persist, reset }) {
   // The first Budget finish shows the sections that have just opened.
   const handleSectionFinished = (sectionId) => {
     const settled = latestJourneyData.current || journeyData
+    const budget = getSectionState('budget', settled)
+    const updatedFlow = getBudgetCashflow(settled, budget)
+    const updatedPath = snapshotPath(budget, updatedFlow)
+    if (activeSection.jobChange) {
+      const income = budget.steps.findIndex(step => step.name === 'Income')
+      if (income >= 0) {
+        setActiveSection({ ...activeSection, startStep: income, stepName: 'Income', jobChange: false })
+        toTop()
+        return
+      }
+    }
+    // A later shortfall may have a different cause. Ask again after a surplus.
+    if (updatedPath === 'growth' && settled.budgetPattern) updateJourneyData('budgetPattern', null)
+    if (activeSection.reviewing && activeSection.returnHome && sectionId === 'budget' &&
+      activeSection.previousRoom != null && ['cash', 'growth'].includes(updatedPath)) {
+      const difference = updatedFlow.availableCents - activeSection.previousRoom
+      if (difference) {
+        handleGoToTopic(null)
+        setChangeSummary('Budget updated. You have ' + formatCents(Math.abs(difference)) +
+          (difference > 0 ? ' more' : ' less') + ' to work with each month.')
+        if (updatedPath === 'growth' && updatedPath !== activeSection.pathBefore && !fullSnapshot) setUnlockReveal(true)
+        return
+      }
+    }
+    if (activeSection.cashFirst || (updatedPath !== activeSection.pathBefore && updatedPath !== 'start')) {
+      handleGoToTopic(null)
+      if (updatedPath === 'growth' && updatedPath !== activeSection.pathBefore && !fullSnapshot) setUnlockReveal(true)
+      return
+    }
     if (activeSection.replay === 'all') {
       const next = sectionStates[sectionStates.findIndex(({ id }) => id === sectionId) + 1]
       if (next) openSectionFlow(next.id, 0, { replay: 'all' })
@@ -508,31 +585,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
       handleGoToTopic(null)
       return
     }
-    // The last answer was written this tick, so use the latest saved draft.
-    // Once only. The three sections open the first time Budget is
-    // finished and they stay open, so replaying "these just unlocked"
-    // would be a lie — and finishing Budget again is now an ordinary
-    // thing to do, whether by filling in a question that was skipped or
-    // by redoing the section outright.
-    // Anyone who has already worked in one of the other three sections
-    // has plainly seen them open, flag or no flag — which covers the
-    // people whose progress predates it.
-    const alreadyOpen = sectionStates.some((state) => state.id !== KEYSTONE_SECTION_ID && state.started)
-    const firstKeystoneFinish =
-      sectionId === KEYSTONE_SECTION_ID && !settled.keystoneUnlockSeen && !alreadyOpen
-    const opened = firstKeystoneFinish
-      ? SECTION_CONFIGS
-          .filter((s) => s.id !== KEYSTONE_SECTION_ID)
-          .map((s) => ({ id: s.id, ...SECTION_META[s.id] }))
-      : []
     setActiveSection(null)
-    if (opened.length > 0) {
-      updateJourneyData('keystoneUnlockSeen', true)
-      setUnlockReveal({ sectionId, opened })
-    } else {
-      setActiveTopic(sectionId)
-      setTopicView(null)
-    }
+    setActiveTopic(sectionId)
+    setTopicView(null)
     toTop()
   }
   return (
@@ -555,8 +610,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
       )}
 
       <AppSidebar
-        currentSection={onOverview || guided ? 'answers' : activeSection?.id || activeTopic || 'dashboard'}
-        settingsOnly={!onboardingComplete}
+        currentSection={onOverview || guided || activeSection?.reviewing || (cashFirst && activeTopic === 'budget')
+          ? 'answers' : activeSection?.id || activeTopic || 'dashboard'}
+        settingsOnly={!onboardingComplete || !!unlockReveal}
         sectionStates={sectionStates}
         onStartOver={() => setShowResetConfirm(true)}
         user={user}
@@ -585,18 +641,16 @@ function AppHome({ user, savedJourney, persist, reset }) {
           )}
 
           <div className={guided ? 'mx-auto max-w-[1160px] px-5 pt-4 pb-16 sm:px-8 lg:px-12 lg:pt-7' : 'mx-auto max-w-5xl px-4 pt-1 pb-16 sm:px-6 md:px-8'}>
+            {changeSummary && !activeSection && !unlockReveal && !activeTopic && !activeGuide &&
+              <p role="status" className="action-plan mb-4 rounded-xl bg-plan-highlight-surface px-4 py-3 text-sm font-semibold text-plan-action">{changeSummary}</p>}
             {(() => {
               // The unlock screen owns the whole content area for a beat —
               // it's the one moment in the product worth stopping for.
-              if (unlockReveal && onboardingComplete) {
-                return (
-                  <SectionUnlockReveal
-                    sectionLabel={SECTION_META[unlockReveal.sectionId].label}
-                    opened={unlockReveal.opened}
-                    chooseFocus={!journeyData.planFocus}
-                    onDone={() => { setUnlockReveal(null); toTop() }}
-                  />
-                )
+              if (unlockReveal) {
+                return <SectionUnlockReveal flow={cashflow}
+                  changeSummary={changeSummary}
+                  onExplore={() => goGuided('investing', checklist.find(item => item.id === 'investing').cursor.step)}
+                  onDone={() => handleGoToTopic('answers')} />
               }
 
               // A guide takes over the content area but keeps the sidebar
@@ -625,10 +679,18 @@ function AppHome({ user, savedJourney, persist, reset }) {
                 )
               }
 
+              if (cashFirst && !activeSection && !['resources', 'glossary'].includes(activeTopic)) {
+                const view = homeView === 'overview' ? 'answers' : activeTopic === 'actions' && topicView === 'pattern' ? 'pattern' : activeTopic
+                return <CashFlowPlan key={view || 'home'} data={journeyData} flow={cashflow} view={view}
+                  notice={incomeNotice} onAcknowledge={acknowledgeIncomeChange}
+                  onOpen={handleGoToTopic} onEdit={editPlan} onUpdate={updateJourneyData}
+                  onExisting={fullSnapshot ? () => { handleGoToTopic('actions'); setExistingPlan(true) } : null} />
+              }
+
               if (showOverview && activeTopic !== 'glossary' && !activeSection) {
                 return (
                   <GuidedHome
-                    data={journeyData} items={checklist} completed={completedChapter}
+                    data={journeyData} items={checklist} completed={completedChapter} onEditPlan={editPlan}
                     onOpen={cursor => onboardingComplete ? goGuided(cursor.id, INTRO) : goGuided(cursor.id, cursor.step, cursor)}
                     onDashboard={() => handleGoToTopic(null)}
                   />
@@ -639,13 +701,14 @@ function AppHome({ user, savedJourney, persist, reset }) {
               if (activeSection) {
                 return (
                   <SectionFlow
-                    key={activeSection.id}
+                    key={activeSection.id + ':' + activeSection.startStep}
                     sectionId={activeSection.id}
                     reviewSections={activeSection.replay === 'all' ? sectionStates
                       : activeSection.replay ? sectionStates.filter(({ id }) => id === activeSection.id) : null}
                     onJump={(id, index) => openSectionFlow(id, index, { replay: activeSection.replay })}
                     startStep={activeSection.startStep}
                     reviewing={activeSection.reviewing}
+                    currentOnly={activeSection.cashFirst}
                     returnHome={activeSection.returnHome}
                     journeyData={journeyData}
                     onUpdate={updateJourneyData}
@@ -661,9 +724,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
               if (activeTopic === 'actions') {
                 const target = topicView
                 const step = actionPlan.steps.find(item => item.id === target)
-                const available = step?.done || actionPlan.steps[actionPlan.current]?.id === target || (target === 'automation' && confirmedPlan)
+                const available = (target === 'implementation' && actionPlan.completed && report.items.length > 0) || step?.done || actionPlan.steps[actionPlan.current]?.id === target || (target === 'automation' && confirmedPlan)
                 return (
-                  <ActionPlan key={target || 'list'} plan={actionPlan} step={available ? target : null}
+                  <ActionPlan key={target || 'list'} report={report} plan={actionPlan} step={available ? target : null}
                     {...{ journeyData, cashflow, retirementKnown, confirmedPlan }}
                     budget={sectionStates.find(item => item.id === 'budget')}
                     onOpen={openAction} onExit={() => handleGoToTopic(null)} onFinish={() => finishAction(target)}
@@ -753,6 +816,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
               }
               return (
                 <FlightPlanDashboard
+                  report={report} milestoneSection={milestoneSection} onMilestoneChange={setMilestoneSection}
                   incomeNotice={incomeNotice}
                   actionPlan={actionPlan} confirmedPlan={confirmedPlan} onAction={openAction} recent={completedChapter}
                   isGuest={!user}
@@ -762,7 +826,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
                   sectionComplete={sectionComplete}
                   cashflow={cashflow}
                   retirementKnown={retirementKnown}
-                  onReviewStep={reviewSectionAnswer}
+                  onEditPlan={editPlan}
                   onGoToTopic={handleGoToTopic}
                   budgetReady={budgetReady}
                   onSaveFocus={updateJourneyData}

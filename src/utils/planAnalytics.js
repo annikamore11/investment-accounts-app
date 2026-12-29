@@ -1,3 +1,5 @@
+import { getPlanStatus } from '@/utils/planStatus'
+import { goalMonths } from '@/utils/accountSetup'
 import { getTakeHomeBreakdown } from '@/utils/paycheckPlan'
 import { getPlannedRetirementContributions } from '@/utils/retirementMath'
 
@@ -9,11 +11,11 @@ const dollarsToCents = value => {
 
 // Compare the two deposit rates over the user's time horizon. A missing
 // opening balance is different from a recorded $0.
-export function goalProjection(goal, monthlyCents) {
+export function goalProjection(goal, monthlyCents, today) {
   const recorded = Number.isSafeInteger(goal?.savedCents) && goal.savedCents >= 0
   const saved = recorded ? goal.savedCents : null
   const target = dollarsToCents(goal?.amount) || null
-  const months = Number(goal?.timeframe) * 12
+  const months = goalMonths(goal, today)
   const dated = Number.isFinite(months) && months > 0
   const estimate = saved != null && dated && monthlyCents != null ? saved + Math.round(monthlyCents * months) : null
   const projected = Number.isSafeInteger(estimate) ? estimate : null
@@ -21,34 +23,41 @@ export function goalProjection(goal, monthlyCents) {
   return { saved, target, projected, gap, monthlyCents }
 }
 
-export function planAnalytics(data, flow, allocations, retirementKnown) {
+export function monthlyBudget(flow, allocations) {
   const { takeHomeCents, rows, bufferCents } = getTakeHomeBreakdown(flow, allocations)
   // The paycheck display omits rows with a zero allocation.
-  const { living = 0, debt = 0, tax = 0, emergency = 0, goal = 0 } = Object.fromEntries(rows.map(row => [row.id, row.cents]))
+  const { living = 0, debt = 0, tax = 0 } = Object.fromEntries(rows.map(row => [row.id, row.cents]))
   const takeHome = takeHomeCents - tax
   const outflow = living + debt
   const savings = takeHome - outflow - bufferCents
+  return {
+    takeHome: flow.hasIncome === false ? null : takeHome,
+    living: flow.hasSpending === false ? null : living,
+    debt: flow.hasDebtInfo ? debt : null,
+    savings,
+    buffer: flow.status === 'unknown' || !flow.hasDebtInfo ? null : bufferCents,
+  }
+}
+
+export function planAnalytics(data, flow, allocations, retirementKnown) {
+  const { current } = getPlanStatus(data, flow)
+  const budget = monthlyBudget(flow, allocations)
+  const outflow = budget.living + budget.debt
   const balance = dollarsToCents(data.emergencyFundCurrentAmount)
   const target = dollarsToCents(data.emergencyFundGoal) || null
   const left = balance != null && target ? Math.max(target - balance, 0) : null
   const coverage = flow.hasSpending !== false && flow.hasDebtInfo && outflow > 0
   return {
-    budget: {
-      takeHome: flow.hasIncome === false ? null : takeHome,
-      living: flow.hasSpending === false ? null : living,
-      debt: flow.hasDebtInfo ? debt : null,
-      savings,
-      buffer: flow.status === 'unknown' ? null : bufferCents,
-    },
+    budget,
     emergency: {
-      balance, target, left, monthly: allocations ? emergency : null,
+      balance, target, left, monthly: allocations ? allocations.emergency ?? 0 : null,
       covered: coverage && balance != null ? balance / outflow : null,
       goalMonths: coverage && target ? target / outflow : null,
-      monthsLeft: left != null && emergency > 0 ? Math.ceil(left / emergency) : null,
+      monthsLeft: left != null && allocations?.emergency > 0 ? Math.ceil(left / allocations.emergency) : null,
     },
-    // Before confirmation, use existing payroll and IRA contributions only.
-    retirement: retirementKnown && flow.hasIncome !== false ? getPlannedRetirementContributions(data, flow, allocations ?? {}) : null,
-    goal: goalProjection(data.investingGoals?.[0], allocations ? goal : null),
+    // Keep the last reported contributions visible during plan revisions.
+    retirement: retirementKnown && flow.hasIncome !== false ? getPlannedRetirementContributions(data, flow, allocations ?? current) : null,
+    goal: goalProjection(data.investingGoals?.[0], allocations ? allocations.goal ?? 0 : null),
   }
 }
 

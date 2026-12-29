@@ -7,6 +7,7 @@ import { getFocusOptions, FOUNDATION_SECTIONS, getFocusLabel } from '@/utils/pla
 
 export function FocusChooser({ data, cashflow, retirementKnown, onSave, onCancel, guided = false }) {
   const focus = data.planFocus
+  const tight = ['balanced', 'shortfall'].includes(cashflow.status)
   const options = getFocusOptions(data, cashflow, retirementKnown)
   const [draft, setDraft] = useState(() => options.some(option => option.value === focus?.kind) ? focus : { ...focus, kind: null })
   const change = (field, value) => setDraft((current) => ({ ...current, [field]: value }))
@@ -22,7 +23,8 @@ export function FocusChooser({ data, cashflow, retirementKnown, onSave, onCancel
     >
       <h2 id="focus-question" className="text-xl font-semibold tracking-tight text-primary-900">What should come first?</h2>
       <p className="mt-2 text-sm text-primary-700">
-        {data.paycheckPlan ? 'Choose a focus, then review your saved amounts in your paycheck plan.'
+        {tight ? 'We’ll start with your bills and everyday spending. You can decide on a savings goal later.'
+          : data.paycheckPlan ? 'Choose a focus, then review your saved amounts in your paycheck plan.'
           : 'Pick where more of your paycheck should go. You can adjust the suggested amounts before you confirm.'}
       </p>
       <OptionGrid columns={1} className="mt-5 [&_label]:justify-start! [&_label]:text-left! [&_label>span]:wrap-anywhere"

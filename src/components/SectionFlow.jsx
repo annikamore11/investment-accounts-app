@@ -16,7 +16,7 @@ import { getSectionSteps } from './journey/sections'
 // Nothing here advances past the end of the section. Finishing the last
 // question hands back to Home (onFinish), which decides whether that's an
 // unlock moment or a trip to the section's own filled-in page.
-const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, onOpenGlossary, startStep, reviewSections, onJump, reviewing = false, returnHome = false }) => {
+const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, onOpenGlossary, startStep, reviewSections, onJump, reviewing = false, returnHome = false, currentOnly = false }) => {
   const meta = SECTION_META[sectionId]
   const state = getSectionState(sectionId, journeyData)
   const [stepIndex, setStepIndex] = useState(() => {
@@ -66,9 +66,9 @@ const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, onOpe
     }
     const followUp = updatedSteps[next]
     const needsFollowUp = followUp?.requiresAnswer && !followUp.isAnswered(merged)
-    if ((reviewing && !needsFollowUp) || next >= updatedSteps.length) onFinish(sectionId)
+    if ((reviewing && (currentOnly || !needsFollowUp)) || next >= updatedSteps.length) onFinish(sectionId)
     else setStepIndex(next)
-  }, [onFinish, onUpdate, reviewing, reviewSections, sectionId, state])
+  }, [onFinish, onUpdate, reviewing, reviewSections, sectionId, state, currentOnly])
 
   const chrome = {
     onBack: () => stepIndex === 0 && previousSection
@@ -156,6 +156,7 @@ const SectionFlow = ({ sectionId, journeyData, onUpdate, onExit, onFinish, onOpe
             <StepComponent
               journeyData={journeyData}
               reviewing={reviewing}
+              currentOnly={currentOnly}
               updateJourneyData={onUpdate}
               nextStep={() => settle(stepIndex, { skipped: false })}
               prevStep={chrome.onBack}

@@ -1,8 +1,15 @@
 import { hasFidelityEmergencyFund, isFidelity } from '@/components/journey/sections/EmergencyFund/accountTypes'
-import { getGoalAccountType, getGoalTimeline } from '@/utils/accountSetup'
+import { calendarMonth, getGoalAccountType, getGoalTimeline, goalMonths, isGoalMonth, monthAfter } from '@/utils/accountSetup'
 import { formatCents } from '@/utils/paycheckPlan'
 
+export function goalMonthLabel(value) {
+  if (!isGoalMonth(value)) return null
+  const [year, month] = value.split('-').map(Number)
+  return new Date(year, month - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+}
+
 export function goalTimeLabel(goal) {
+  if (isGoalMonth(goal?.timeframe)) return goalMonthLabel(goal.timeframe)
   const raw = String(goal?.timeframe ?? '').trim().toLowerCase()
   if (raw === '<1') return 'Under 1 year'
   if (raw === 'none') return 'Flexible'
@@ -21,9 +28,9 @@ export function downPaymentReview(data) {
   const basis = JSON.stringify([name, timeframe, amount])
   const saved = data.actionProgress?.downPaymentRisk
   const answer = saved?.basis === basis && ['fixed', 'months', 'years', 'unsure'].includes(saved.answer) ? saved.answer : null
-  const years = Number(timeframe)
-  const underYear = timeframe === '<1' || (years > 0 && years < 1)
-  const nearTerm = underYear || (years >= 1 && years <= 5)
+  const months = goalMonths(goal)
+  const underYear = timeframe === '<1' || (months != null && months < 12)
+  const nearTerm = underYear || (months != null && months <= 60)
   return {
     basis, answer, timeline: goalTimeLabel(goal), nearTerm,
     savings: answer ? downPaymentSavings(data.goalAccountSetup, answer, { nearTerm, underYear }) : null,
@@ -74,13 +81,13 @@ export function goalTargetSummary(goal) {
   if (remainingCents === 0) return { label: 'Goal reached', value: target, explanation: 'You’ve already saved enough to meet this target.' }
   if (monthlyTarget == null) return {
     label: 'Total savings goal', value: target,
-    explanation: timeline === 'Under 1 year'
-      ? 'You have less than a year. Enter a specific timeline, like 0.5 for six months, to see a monthly target.'
-      : 'Enter a number of years to see how much to save each month.',
+    explanation: goalMonths(goal) === 0
+      ? 'Your target month has arrived. Update your balance or choose a new date.'
+      : 'Choose a target month to see how much to save each month.',
   }
   return {
     label: 'Monthly savings target', value: formatCents(monthlyTarget * 100),
-    explanation: `Save about this much each month to reach ${target} in ${timeline}, before interest or investment returns.`,
+    explanation: `Save about this much each month to reach ${target} ${isGoalMonth(goal.timeframe) ? 'by' : 'in'} ${timeline}, before interest or investment returns.`,
   }
 }
 
@@ -115,6 +122,48 @@ export function asksAboutGoalInvestments(data) {
   const setup = data.goalAccountSetup
   return setup?.status === 'ready' && setup.type === 'brokerage'
     && getGoalAccountType(data.investingGoals?.[0], setup) === 'brokerage'
+}
+
+// Project from an entered balance only. A plan doesn't record actual deposits.
+export function goalPace(goal, monthlyCents, setup, today = calendarMonth()) {
+  const months = goalMonths(goal, today)
+  const { remainingCents, monthlyTarget } = getGoalTimeline(goal, today)
+  if (months == null || !remainingCents || !Number.isSafeInteger(goal?.savedCents)) return null
+  if (months === 0) return { label: 'Target month reached', detail: 'Update your balance or choose a new target month.' }
+  if (goal.balanceMonth && goal.balanceMonth < today) {
+    return { refresh: true, label: 'Update your balance', detail: 'Your last balance is from ' + goalMonthLabel(goal.balanceMonth) + '. Enter today’s value to check your progress.' }
+  }
+  if (!Number.isSafeInteger(monthlyCents) || monthlyCents < 0) return null
+  // Count the last partial deposit as a full month. Don't project growth.
+  const deposits = monthlyCents > 0 ? Math.ceil(remainingCents / monthlyCents) : null
+  const behind = deposits == null || deposits > months
+  const monthsEarly = deposits == null ? 0 : Math.max(0, months - deposits)
+  const estimatedMonth = deposits == null ? null : monthAfter(today, deposits)
+  const extraCents = Math.max(0, monthlyCents - monthlyTarget * 100)
+  const drop = Number.isSafeInteger(goal.previousSavedCents) && goal.previousSavedCents > goal.savedCents
+    ? goal.previousSavedCents - goal.savedCents : 0
+  const inSavings = goal.approach === 'cash' || setup?.type === 'cash'
+    || ['high-yield', 'low-interest', 'savings', 'fidelity-cash', 'money-market'].includes(setup?.location)
+  const invested = !inSavings && (setup?.investments?.status === 'invested'
+    || (!setup?.investments?.status && goal.approach === 'brokerage'))
+  const balanceNote = drop ? `Your balance is down ${formatCents(drop)} since your last update.` : null
+  const marketNote = !invested ? null
+    : behind ? 'A market drop can put you behind even if you made every planned paycheck deposit. Values can swing either way, and recovery by your date isn’t guaranteed.'
+      : drop ? 'Market swings can lower your balance even if you made every deposit.' : null
+  const amount = formatCents(monthlyTarget * 100)
+  const planned = formatCents(monthlyCents)
+  const target = goalMonthLabel(goal.timeframe) || goalTimeLabel(goal)
+  const estimate = goalMonthLabel(estimatedMonth)
+  const early = monthsEarly === 1 ? '1 month early' : monthsEarly + ' months early'
+  return {
+    label: behind ? 'Behind schedule' : monthsEarly ? 'On track to finish ' + early : 'On track',
+    behind, target, estimatedMonth, monthsEarly, extraCents,
+    detail: behind ? `Your plan sets aside ${planned} a month. You’d need about ${amount} a month to meet your date.`
+      : extraCents ? `Your ${planned} monthly plan is ${formatCents(extraCents)} above the ${amount} you need.`
+        : `Your planned ${planned} a month covers your goal by your target date.`,
+    estimate,
+    balanceNote, marketNote,
+  }
 }
 
 export function nextInvestmentPreference(data) {

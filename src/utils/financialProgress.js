@@ -1,8 +1,8 @@
 import { getBudgetCashflow } from '@/utils/budgetMath'
-import { getConfirmedPaycheckPlan } from '@/utils/paycheckPlan'
+import { getPlanStatus } from '@/utils/planStatus'
 import { getGoalAccountType } from '@/utils/accountSetup'
 import { nextInvestmentPreference } from '@/utils/goalAccount'
-import { isRothIRAMaxed } from '@/utils/retirementMath'
+import { getPlannedRetirementContributions, isRothIRAMaxed, RETIREMENT_GOAL_PERCENT } from '@/utils/retirementMath'
 
 const answered = (sections, sectionId, name) => {
   const section = sections.find(({ id }) => id === sectionId)
@@ -30,13 +30,8 @@ const answered = (sections, sectionId, name) => {
 // whose tax is already withheld. Eight milestones either way, which is also
 // what the landing page promises.
 //
-// Reached when a confirmed Paycheck Plan holds back at least the estimated
-// monthly tax — the figure getPaycheckBuckets already defaults the plan's
-// "Tax set-aside" bucket to. Sending it to the IRS four times a year is the
-// other half of this and is deliberately not scored: nothing in the journey
-// records whether a quarterly payment was actually made, so it would be
-// either a free tick or a permanent blank.
-const matchOrTaxCheckpoint = ({ journeyData, cashflow, retirementKnown, known, completed, noWorkplacePlan, matchKnown }) => {
+// Only the reported set-aside counts. A schedule doesn't establish payments.
+const matchOrTaxCheckpoint = ({ journeyData, cashflow, known, completed, noWorkplacePlan, matchKnown }) => {
   if (cashflow?.taxesWithheld !== false) {
     return {
       label: 'Use your available employer match',
@@ -45,10 +40,10 @@ const matchOrTaxCheckpoint = ({ journeyData, cashflow, retirementKnown, known, c
   }
 
   const owed = Math.round((Number(cashflow.tax) || 0) * 100)
-  const plan = getConfirmedPaycheckPlan(journeyData, cashflow, retirementKnown)
+  const { current } = getPlanStatus(journeyData, cashflow)
   return {
     label: 'Set aside money for your own taxes',
-    reached: known('budget', 'Income') && owed > 0 && (plan?.allocations.tax ?? 0) >= owed,
+    reached: known('budget', 'Income') && owed > 0 && current.tax >= owed,
   }
 }
 
@@ -70,12 +65,17 @@ export function getFinancialProgress(journeyData, plan, sections, options = {}) 
   const goal = journeyData.investingGoals?.[0]
   const savingInCash = getGoalAccountType(goal, journeyData.goalAccountSetup) === 'cash'
 
+  const contributions = retirementKnown && journeyData.actionProgress?.implementation
+    ? getPlannedRetirementContributions(journeyData, cashflow, {}) : null
+  const retirementReached = contributions ? contributions.currentRate >= RETIREMENT_GOAL_PERCENT
+    : completed('boost-retirement-to-15')
+
   // Keep the same checkpoints as circumstances change. Clearing the last
   // debt or working without an employer plan still satisfies its checkpoint.
   const checkpoints = [
     { label: 'Record your pay and spending', reached: budgetRecorded },
     { label: 'Build a starter cash cushion', reached: savingsKnown && completed('starter-cushion') },
-    matchOrTaxCheckpoint({ journeyData, cashflow, retirementKnown, known, completed, noWorkplacePlan, matchKnown }),
+    matchOrTaxCheckpoint({ journeyData, cashflow, known, completed, noWorkplacePlan, matchKnown }),
     {
       label: 'Clear high-interest debt',
       reached: debtKnown && (journeyData.hasDebt === false || completed('pay-down-high-interest-debt')),
@@ -87,7 +87,7 @@ export function getFinancialProgress(journeyData, plan, sections, options = {}) 
     { label: 'Reach your Roth IRA contribution goal', reached: iraKnown && isRothIRAMaxed(journeyData) },
     {
       label: 'Reach the plan’s retirement savings target',
-      reached: matchKnown && iraKnown && completed('boost-retirement-to-15'),
+      reached: matchKnown && iraKnown && retirementReached,
     },
     {
       label: 'Plan how to save for a goal outside retirement',

@@ -1,6 +1,7 @@
 // Shared by the Retirement section's plan step so "what should this person do
 // next" is computed once from their numbers, not re-derived per component.
 
+import { getPlanStatus } from '@/utils/planStatus'
 import { annualBasePay, getFreeToInvest, getGrossMonthlyIncome, getPaychecksPerMonth, getRothRate } from '@/utils/budgetMath'
 
 export const RETIREMENT_GOAL_PERCENT = 15
@@ -184,9 +185,17 @@ export function getPlannedRetirementContributions(journeyData, cashflow, allocat
   const matchCents = annualLimitCents && annualMatchCents != null
     ? Math.round(annualMatchCents / 12)
     : Math.round(gross * capturedMatch)
-  const currentRothCents = Math.round(cashflow.iraMonthly * 100)
-  const rothCents = allocations.roth ?? currentRothCents
+  const { current } = getPlanStatus(journeyData, cashflow)
+  const snapshotRoth = Math.round((cashflow.iraMonthly || 0) * 100)
+  const rothCents = allocations.roth ?? snapshotRoth
   const extraCents = allocations.retirement ?? 0
+  // Budget dollars are rounded. Preserve the recorded rate until the Roth amount changes.
+  const rate = (roth, extra) => {
+    if (roth === snapshotRoth && journeyData.contributesToOtherRetirementAccount === true) {
+      return total + getRothRate(journeyData) + extra / gross
+    }
+    return total + (roth + extra) / gross
+  }
 
   return {
     payrollCents,
@@ -194,8 +203,8 @@ export function getPlannedRetirementContributions(journeyData, cashflow, allocat
     rothCents,
     extraCents,
     ownMonthlyCents: payrollCents + rothCents + extraCents,
-    currentRate: total + currentRothCents / gross,
-    plannedRate: total + (rothCents + extraCents) / gross,
+    currentRate: rate(current.roth, current.retirement),
+    plannedRate: rate(rothCents, extraCents),
   }
 }
 // An annualized rate cannot reveal prior deposits or when contributions began.

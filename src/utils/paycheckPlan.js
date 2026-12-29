@@ -48,7 +48,7 @@ export function getPaycheckPlanBasis(data, cashflow) {
 
 // Read the same snapshot that invalidates a previously confirmed plan.
 // Older or unrecognized snapshots still get the standard review prompt.
-export function getGoalPlanChange(data) {
+export function getGoalPlanChange(data, today) {
   const goal = data.investingGoals?.[0]
   if (!goal?.name || !data.paycheckPlan?.basis) return null
   let basis
@@ -61,8 +61,11 @@ export function getGoalPlanChange(data) {
   const [name, amount, timeframe, savedCents = 0] = basis.slice(11)
   if (name === goal.name && amount === goal.amount && timeframe === goal.timeframe && savedCents === (goal.savedCents ?? 0)) return null
 
-  const previous = getGoalTimeline({ amount, timeframe, savedCents }).monthlyTarget
-  const target = getGoalTimeline(goal).monthlyTarget
+  // Compare with the target at confirmation, before any months elapsed.
+  const previous = data.paycheckPlan.goalTargetCents != null
+    ? data.paycheckPlan.goalTargetCents / 100
+    : getGoalTimeline({ amount, timeframe, savedCents }, today).monthlyTarget
+  const target = getGoalTimeline(goal, today).monthlyTarget
   const priorCents = data.paycheckPlan.allocations?.goal ?? 0
   const targetCents = target == null ? null : target * 100
   const sameGoal = name === goal.name
@@ -76,9 +79,9 @@ export function getGoalPlanChange(data) {
 
 // Only adjust the editable draft when the previous allocation matched the
 // target and the new amount fits. Confirmation is still a separate action.
-export function getPaycheckDraft(data, cashflow) {
+export function getPaycheckDraft(data, cashflow, today) {
   const amounts = getPaycheckAmounts(cashflow, data.paycheckPlan?.allocations)
-  const change = getGoalPlanChange(data)
+  const change = getGoalPlanChange(data, today)
   if (!change?.followedTarget || !Number.isSafeInteger(change.targetCents)) return amounts
   const updated = { ...amounts, goal: change.targetCents }
   return getTakeHomeBreakdown(cashflow, updated).bufferCents >= 0 ? updated : amounts

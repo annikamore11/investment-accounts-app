@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { goalProjection, planAnalytics, scheduleSummary } from '@/utils/planAnalytics'
+import { goalProjection, monthlyBudget, planAnalytics, scheduleSummary } from '@/utils/planAnalytics'
 
 const data = { emergencyFundCurrentAmount: 2500, emergencyFundGoal: 7800, grossMonthlyIncome: 7500 }
 const flow = { gross: 7500, net: 5138, tax: 2362, taxesWithheld: false, expenses: 2600, debtMinPayments: 0, hasDebtInfo: true, iraMonthly: 0 }
@@ -89,4 +89,13 @@ test('automation separates manual purchases from manual deposits and ignores sto
   ])
   assert.deepEqual(tasks.map(task => task.status), ['Buy manually', 'Transfer manually', 'Automatic'])
   assert.deepEqual(tasks.map(task => task.needsAction), [true, true, false])
+})
+
+test('Home includes each monthly obligation once and waits for debt details before showing a balance', () => {
+  const budget = { ...flow, net: 3000, expenses: 2800, debtMinPayments: 200 }
+  assert.deepEqual(monthlyBudget(budget), { takeHome: 300000, living: 280000, debt: 20000, savings: 0, buffer: 0 })
+  assert.equal(monthlyBudget({ ...budget, hasDebtInfo: false }).buffer, null)
+  const gap = { ...budget, iraMonthly: 35, expenses: 3100 }
+  assert.equal(monthlyBudget(gap).buffer, -33500)
+  assert.deepEqual(monthlyBudget(gap), planAnalytics(data, gap).budget)
 })

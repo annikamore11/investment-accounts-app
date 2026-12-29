@@ -1,19 +1,25 @@
 'use client'
 
 import { useRef } from 'react'
-import { ArrowRight, Check, ChevronDown, ChevronRight, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { getDashboardValues } from '@/utils/dashboardMetrics'
 import { TIER_TOPIC_IDS, TOPIC_LABELS } from '@/utils/flightPlan'
 import { getFinancialProgress } from '@/utils/financialProgress'
-import { formatCents } from '@/utils/paycheckPlan'
+import { goalPace } from '@/utils/goalAccount'
+import GoalPaceSummary from './GoalPaceSummary'
+import { formatCents, getGoalPlanChange } from '@/utils/paycheckPlan'
 import { getGoalAccountType } from '@/utils/accountSetup'
 import { FOUNDATION_SECTIONS, getPlanFocus } from '@/utils/planFocus'
 import { hasFidelityEmergencyFund } from './journey/sections/EmergencyFund/accountTypes'
 import FinancialScore, { DashboardMetrics } from './FinancialScore'
-import HeroBackdrop from './HeroBackdrop'
+import FinancialOverview, { CurrentStepHero } from './FinancialOverview'
+import { planAnalytics } from '@/utils/planAnalytics'
 import SectionDashboards from './SectionDashboards'
-import PlanCheckIn from './PlanCheckIn'
 import PlanFocusCard from './PlanFocusCard'
+import { PlanStatusLink } from './PlanStatus'
+import PlanCheckIn from './PlanCheckIn'
+import { getMilestones } from '@/utils/planMilestone'
+import MilestoneCarousel from './MilestoneCarousel'
 
 const actions = {
   paycheck: 'Plan my paycheck',
@@ -25,33 +31,20 @@ const actions = {
 const reviews = {
   paycheck: ['Review your paycheck plan', 'Your numbers changed. Check how much to set aside for each goal.'],
   investments: ['Review your investments', 'Your plan changed. Check what you want to hold in each account.'],
-  automation: ['Review your transfers', 'Your plan changed. Check that scheduled transfers and purchases still match your plan.'],
+  automation: ['Review your transfers', 'Your plan changed. Check that your transfers and purchases still match it.'],
 }
 
-function NextStep({ plan, onAction, recent }) {
+function NextStep({ plan, onAction, recent, goalStatus }) {
   const step = plan.steps[plan.current]
-  const finished = plan.steps[plan.current - 1]?.id === recent && plan.current > 0
+  const finished = plan.current > 0 && plan.steps[plan.current - 1].id === recent
   const accountsReady = !plan.pending.length && (step.id === 'investments' || (step.id === 'automation' && recent === 'paycheck'))
   const [title, detail] = step.changed ? reviews[step.id] : [step.label, step.detail]
-  return (
-    <section aria-labelledby="next-step-title" className="action-plan relative isolate overflow-hidden rounded-[18px] p-6 text-white @xl:p-11">
-      <HeroBackdrop fullHeight section />
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[14px] font-semibold text-[#d2dfff]">
-        <span>Action plan · Step {plan.current + 1} of {plan.steps.length}</span>
-        {(accountsReady || finished) && <span className="inline-flex items-center gap-1.5" role="status">
-          <Check className="size-4" aria-hidden="true" /> {accountsReady ? 'Accounts · You’re all set' : `Step ${plan.current} reviewed`}
-        </span>}
-      </div>
-      <h1 id="next-step-title" className="font-display mt-6 max-w-[13em] text-[clamp(1.9rem,8.15cqw,3rem)] leading-[1.16] font-normal tracking-normal text-balance">
-        {title}.
-      </h1>
-      <p className="mt-3 max-w-[42ch] text-[15px] leading-relaxed text-white/90 @xl:text-[17px]">{detail}</p>
-      <button type="button" className="mt-6 inline-flex min-h-12 items-center gap-5 rounded-full bg-white px-5 text-[15px] font-semibold text-[color:var(--navy)] hover:bg-[#eaf0ff] focus-visible:outline-white!"
-        onClick={() => onAction(step.id)}>
-        {step.changed ? 'Review changes' : actions[step.id]} <ArrowRight className="size-4" aria-hidden="true" />
-      </button>
-    </section>
-  )
+  return <CurrentStepHero
+    eyebrow={`Action plan · Step ${plan.current + 1} of ${plan.steps.length}`}
+    status={accountsReady ? 'Accounts · You’re all set' : finished ? `Step ${plan.current} reviewed` : null}
+    title={title + '.'} detail={step.id === 'paycheck' && goalStatus ? goalStatus : detail}
+    action={step.changed ? 'Review changes' : actions[step.id]}
+    onStart={() => onAction(step.id)} onViewPlan={() => onAction(null)} />
 }
 
 const needsTopicSetup = (tier, sectionComplete) => sectionComplete?.[TIER_TOPIC_IDS[tier.id]] === false
@@ -96,7 +89,7 @@ const MoreDisclosure = ({ label, children }) => (
   </li>
 )
 
-const PlanMore = ({ isGuest, onReviewAll, onGoToTopic, onSelectCheckIn, otherPriorities, showFidelityTransfers }) => (
+const PlanMore = ({ isGuest, onReviewAll, onGoToTopic, showPay, otherPriorities, showFidelityTransfers }) => (
   <section aria-labelledby="plan-more-title" className="mt-8">
     <div className="flex flex-wrap items-center justify-between gap-x-3 px-2 pb-2">
       <h2 id="plan-more-title" className="text-base font-semibold text-canvas-heading">More on your plan</h2>
@@ -107,7 +100,7 @@ const PlanMore = ({ isGuest, onReviewAll, onGoToTopic, onSelectCheckIn, otherPri
       )}
     </div>
     <ul className="divide-y divide-chrome-border border-y border-chrome-border">
-      {onSelectCheckIn && (
+      {showPay && (
         <li>
           <button type="button" onClick={() => onGoToTopic('budget', 'pay')} className={MORE_ROW}>
             Where your pay goes
@@ -123,9 +116,6 @@ const PlanMore = ({ isGuest, onReviewAll, onGoToTopic, onSelectCheckIn, otherPri
           </button>
         </li>
       )}
-      <MoreDisclosure label="When to update your plan">
-        <PlanCheckIn bare onSelect={onSelectCheckIn} />
-      </MoreDisclosure>
       {otherPriorities && <MoreDisclosure label="Other priorities">{otherPriorities}</MoreDisclosure>}
     </ul>
     {!isGuest && (
@@ -168,7 +158,8 @@ function SavingsOverview({ data, onOpenPlan, onEdit }) {
 
 const FlightPlanDashboard = ({
   isGuest, plan, journeyData, sectionStates, actionPlan, confirmedPlan, onAction, recent, incomeNotice,
-  onReviewStep, onGoToTopic, sectionComplete, budgetReady, onSaveFocus, onOpenFocusAction, cashflow, retirementKnown,
+  report, milestoneSection, onMilestoneChange,
+  onEditPlan, onGoToTopic, sectionComplete, budgetReady, onSaveFocus, onOpenFocusAction, cashflow, retirementKnown,
 }) => {
   const budget = sectionStates?.find((section) => section.id === 'budget')
   const recommendation = budgetReady ? getPlanFocus({ journeyData, plan, budget, sectionComplete, cashflow, retirementKnown }) : null
@@ -188,49 +179,65 @@ const FlightPlanDashboard = ({
   const showOtherPriorities = Boolean(recommendation) && !recommendation.assessment
     && cashflow.status === 'surplus' && (remaining.length > 0 || alongside.length > 0)
 
-  const openBudgetQuestion = (stepName) => {
-    const index = budget.steps.findIndex((step) => step.name === stepName)
-    if (index >= 0) onReviewStep(budget.id, index)
+  const updates = useRef(null)
+  const showUpdates = () => {
+    updates.current.focus({ preventScroll: true })
+    updates.current.scrollIntoView({ block: 'start' })
   }
-
   const savings = useRef(null)
   const openSavings = () => savings.current.showModal()
   const progress = getFinancialProgress(journeyData, plan, sectionStates, { cashflow, retirementKnown })
   const values = getDashboardValues(journeyData, cashflow, sectionStates.find(({ id }) => id === 'retirement'))
+  const metrics = planAnalytics(journeyData, cashflow, confirmedPlan?.allocations, retirementKnown)
   const complete = actionPlan.completed
-  const Heading = complete ? 'h1' : 'h2'
-  const editBalance = (section, name) => {
-    const index = sectionStates.find(item => item.id === section)?.steps.findIndex(step => step.name === name)
-    if (index >= 0) onReviewStep(section, index, { returnHome: true })
-  }
+  const goalChange = getGoalPlanChange(journeyData)
+  const pace = goalPace(goal, journeyData.paycheckPlan?.allocations?.goal, journeyData.goalAccountSetup)
+  const goalStatus = pace && <GoalPaceSummary pace={pace} />
+  const milestones = complete ? getMilestones(journeyData, cashflow, confirmedPlan.allocations, metrics.retirement) : []
+  const index = Math.max(0, milestones.findIndex(item => item.section === milestoneSection))
 
   return (
     <div className="plan-type @container mx-auto mt-4 mb-10 max-w-[51rem] text-canvas-heading sm:mt-8">
-      {!complete && <NextStep plan={actionPlan} onAction={onAction} recent={recent} />}
-      <FinancialScore compact={!complete} progress={progress} key={complete ? 'snapshot' : 'next'} />
-      <header className={`flex flex-wrap items-center justify-between gap-x-4 pb-4 ${complete ? 'pt-4 @xl:pt-6' : 'border-t border-chrome-border pt-2'}`}>
-        <Heading className="mr-auto text-xl font-semibold tracking-tight @xl:text-2xl">Your finances</Heading>
+      {complete
+        ? <MilestoneCarousel {...{ milestones, index, onAction, onEditPlan, goalStatus }}
+            onChange={onMilestoneChange} onShowUpdates={showUpdates} />
+        : <NextStep plan={actionPlan} onAction={onAction} recent={recent}
+            goalStatus={goalChange && goalStatus && <><span className="mb-3 block font-semibold">{goal.name}</span>{goalStatus}</>} />}
+      {complete && report.items.length > 0 && <div className="mb-6"><PlanStatusLink report={report} onOpen={onAction} /></div>}
+      <FinancialOverview report={report} cashflow={cashflow} budget={metrics.budget} planned={!!confirmedPlan} notice={incomeNotice}
+        onOpen={onGoToTopic} onShowUpdates={complete ? showUpdates : undefined} />
+      <FinancialScore compact progress={progress} />
+      <header className="flex flex-wrap items-center justify-between gap-x-4 border-t border-chrome-border pt-2 pb-4">
+        <h2 className="mr-auto text-xl font-semibold tracking-tight @xl:text-2xl">Savings and investments</h2>
         <button type="button" aria-haspopup="dialog" onClick={openSavings} className="guide-link">
-          {complete ? 'Monthly check-in' : 'My savings'} <ChevronRight className="size-4" aria-hidden="true" />
+          My savings <ChevronRight className="size-4" aria-hidden="true" />
         </button>
-        {!complete && <button type="button" onClick={() => onAction(null)} className="guide-link max-md:hidden!">
-          Full action plan <ChevronRight className="size-4" aria-hidden="true" />
-        </button>}
-        {complete && <p className="w-full text-[14px] text-canvas-muted">{recent === 'automation' ? 'All four steps reviewed. ' : ''}Based on your saved balances and paycheck plan.</p>}
       </header>
-      <SectionDashboards data={journeyData} {...{ cashflow, retirementKnown, confirmedPlan, incomeNotice }}
+      <SectionDashboards data={journeyData} metrics={metrics} planned={!!confirmedPlan}
+        pace={pace} showGoalDetails={milestones[index]?.section !== 'investing'}
         schedules={complete ? actionPlan.schedules : null} onOpen={onGoToTopic} />
+
+      {complete && <section aria-labelledby="life-changes" className="mt-8">
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4">
+          <h2 id="life-changes" ref={updates} tabIndex={-1} className="font-display text-2xl font-normal @xl:text-3xl">What’s changed?</h2>
+          <button type="button" className="guide-link" onClick={() => onGoToTopic('answers')}>
+            Update my snapshot <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+        </header>
+        <p className="mb-4 text-[15px] text-canvas-muted">Update just what changed. We’ll show you which steps need another look.</p>
+        <PlanCheckIn expanded includeSavings onSelect={onEditPlan} goalName={goal?.name} />
+      </section>}
 
       <dialog ref={savings} aria-labelledby="savings-title"
         className="m-auto max-h-[88dvh] w-[min(94vw,46rem)] overflow-y-auto overscroll-contain rounded-2xl bg-[var(--plan-ground)] px-5 pb-6 text-canvas-text backdrop:bg-black/40 sm:px-7">
         <div className="sticky top-0 z-10 flex items-center justify-between bg-[var(--plan-ground)] py-3">
-          <h2 id="savings-title" className="text-xl font-semibold text-canvas-heading">{complete ? 'Monthly check-in' : 'My savings'}</h2>
+          <h2 id="savings-title" className="text-xl font-semibold text-canvas-heading">My savings</h2>
           <button type="button" onClick={() => savings.current.close()} aria-label="Close savings" className="grid size-11 place-items-center rounded-full hover:bg-chrome-hover">
             <X className="size-5" aria-hidden="true" />
           </button>
         </div>
-        {complete && <p className="mb-4 text-[15px] text-canvas-muted">Check your latest balances against your accounts and update anything that changed.</p>}
-        <SavingsOverview onEdit={complete ? editBalance : null} data={journeyData} onOpenPlan={() => onAction('paycheck')} />
+        {complete && <p className="mb-4 text-[15px] text-canvas-muted">Update a balance when you reach a milestone or change your goal.</p>}
+        <SavingsOverview onEdit={onEditPlan} data={journeyData} onOpenPlan={() => onAction('paycheck')} />
         {!complete && <DashboardMetrics values={values} />}
         {actionPlan.completed && <PlanFocusCard
           canChooseFocus={FOUNDATION_SECTIONS.every((id) => sectionComplete[id])}
@@ -245,7 +252,7 @@ const FlightPlanDashboard = ({
           showFidelityTransfers={hasFidelityEmergencyFund(journeyData)}
           isGuest={isGuest}
           onGoToTopic={onGoToTopic}
-          onSelectCheckIn={budget?.started && onReviewStep ? openBudgetQuestion : undefined}
+          showPay={budget?.started}
           otherPriorities={showOtherPriorities ? (
             <>
               {alongside.length > 0 && <p className="mb-4 text-sm text-canvas-muted">As your budget allows, {alongside.join(' and ')}.</p>}

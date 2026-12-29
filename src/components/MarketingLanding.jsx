@@ -48,7 +48,7 @@ export default function MarketingLanding({ appOrigin = '' }) {
           ))}
         </ol>
         <div className="mt-12">
-          <PlanCheckIn collapsed />
+          <PlanCheckIn />
         </div>
         <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2">
           <Link href={startHref} className="plan-action rounded-full">Get Started</Link>

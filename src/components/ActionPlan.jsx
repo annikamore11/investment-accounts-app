@@ -7,13 +7,14 @@ import { PlanUpdateContext } from './PlanUpdateActions'
 import PaycheckPlan, { PaycheckTransferSchedule } from './PaycheckPlan'
 import FidelitySetup from './FidelitySetup'
 import InvestmentJourney from './InvestmentJourney'
+import PlanStatus, { PlanStatusLink } from './PlanStatus'
 import ScheduleGuide from './ScheduleGuide'
 
 export function ActionChecklist({ plan, onOpen, recent }) {
   return (
     <section className="action-checklist mb-7" aria-labelledby="action-heading">
       <div className="setup-count"><span>Your action plan</span><span>{plan.steps.filter(s => s.done).length} of 4 complete</span></div>
-      <h2 id="action-heading">{plan.completed ? 'Your plan is in place.' : 'Let’s put your plan into action.'}</h2>
+      <h1 id="action-heading">{plan.completed ? 'Completed steps' : 'Let’s put your plan into action.'}</h1>
       {plan.steps.some(s => s.changed) && <p className="mb-3 text-canvas-muted" role="status">Your plan changed. Review the highlighted steps and update any affected transfers at your provider.</p>}
       <ol className="setup-list" aria-label="Action plan steps">
         {plan.steps.map((step, i) => {
@@ -77,14 +78,24 @@ function AccountSteps({ items, children, onFinish }) {
   </>
 }
 
-export default function ActionPlan({ plan, step, journeyData, cashflow, retirementKnown, confirmedPlan, budget, onUpdate, onOpen, onExit, onFinish, onTopic, onEdit }) {
+export default function ActionPlan({ plan, report, step, journeyData, cashflow, retirementKnown, confirmedPlan, budget, onUpdate, onOpen, onExit, onFinish, onTopic, onEdit }) {
   const index = plan.steps.findIndex(s => s.id === step)
   const item = plan.steps[index]
+  const helpFirst = cashflow.status !== 'surplus' || !cashflow.hasDebtInfo
+  if (step === 'implementation' && !helpFirst) {
+    return <PlanStatus report={report} data={journeyData} {...{ cashflow, onUpdate, onExit }} />
+  }
   if (!item) return (
     <div className="action-plan action-overview plan-type space-y-5">
       <button type="button" className="guide-link" onClick={onExit}><ArrowLeft className="size-4" /> Back to dashboard</button>
-      <ActionChecklist plan={plan} onOpen={onOpen} />
-      <button type="button" className="guide-link" onClick={() => onTopic('answers')}>Review your financial snapshot <ArrowRight className="size-4" /></button>
+      {helpFirst && <p>Your monthly budget comes first. You can still review the steps you’ve already set up.</p>}
+      {helpFirst ? <details className="plan-surface">
+        <summary className="cursor-pointer font-semibold text-plan-action">Your savings and investment steps</summary>
+        <p className="my-4 text-sm text-canvas-muted">Come back to these when you’re ready. Existing transfers and payroll contributions continue.</p>
+        <ActionChecklist plan={plan} onOpen={onOpen} />
+      </details> : <ActionChecklist plan={plan} onOpen={onOpen} />}
+      {plan.completed && !helpFirst && <PlanStatusLink report={report} onOpen={onOpen} />}
+      <button type="button" className="guide-link" onClick={() => onTopic('answers')}>Update my financial snapshot <ArrowRight className="size-4" /></button>
     </div>
   )
   const shared = { journeyData, confirmedPlan, onUpdate, onTopic }

@@ -57,7 +57,7 @@ const Debt = ({ journeyData, updateJourneyData, nextStep, prevStep, reviewing = 
   return (
     <StepContainer preview={{ hasDebt, debts: hasDebt ? validDebts : [] }}
       title="Do you have any debt?"
-      subtitle="Include credit cards and loans. Leave out your mortgage."
+      subtitle="Include loans and card debt you carry from month to month. Skip your mortgage and cards you pay in full. Count everyday card purchases in monthly spending."
       isExiting={isExiting}
     >
       <OptionGrid options={HAS_DEBT_OPTIONS} selectedValue={hasDebt} onChange={setHasDebt} groupLabel="Do you have any debt?" />

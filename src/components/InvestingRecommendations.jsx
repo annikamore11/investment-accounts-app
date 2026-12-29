@@ -1,5 +1,6 @@
 'use client'
 
+import { goalTimeLabel } from '@/utils/goalAccount'
 import FundResearch from './FundResearch'
 import { getGoalAccountType, isShortTermGoal } from '@/utils/accountSetup'
 import { TrendingUp, PiggyBank, Shield, BarChart3, Clock, AlertTriangle } from 'lucide-react'
@@ -132,11 +133,7 @@ const InvestingRecommendations = ({ journeyData }) => {
               <Clock className="w-4 h-4 text-canvas-success" />
               <span>
                 <strong>Timeline:</strong>{' '}
-                {goal.timeframe === 'none'
-                  ? 'No specific timeline'
-                  : goal.timeframe === '<1'
-                    ? 'Less than 1 year'
-                    : Number(goal.timeframe) === 1 ? '1 year' : `${goal.timeframe} years`}
+                {goalTimeLabel(goal)}
               </span>
             </div>
           )}

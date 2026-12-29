@@ -5,6 +5,7 @@ import { ArrowRight, Check, ChevronRight } from 'lucide-react'
 import { getTotalExpenses } from '@/utils/budgetMath'
 import { formatCents } from '@/utils/paycheckPlan'
 import { getFocusLabel } from '@/utils/planFocus'
+import PlanCheckIn from './PlanCheckIn'
 
 const dollars = amount => formatCents(Math.round(Number(amount) * 100))
 
@@ -47,13 +48,14 @@ function recap(item, data) {
   }
 }
 
-export default function GuidedHome({ items, data, completed, onOpen, onDashboard }) {
+export default function GuidedHome({ items, data, completed, onOpen, onDashboard, onEditPlan }) {
   const current = items.find(item => !item.done)
+  const starting = !items[0].done
   const started = items.some(item => item.started || item.done)
-  const title = !current ? 'Review your answers' : started ? 'Your snapshot is taking shape.' : 'Get your personalized financial plan.'
-  const detail = !current ? 'Choose a section to update your answers. Your dashboard reflects any changes you make.' : started
-    ? 'Your completed steps are saved. Finish the remaining questions to see your financial score and a plan built around your goals.'
-    : 'Answer a few questions about your income, spending and goals. We’ll turn your answers into a financial score and a step-by-step plan you can come back to.'
+  const title = !current ? 'What’s changed?' : started ? 'Your snapshot is taking shape.' : 'Get your personalized financial plan.'
+  const detail = starting ? 'Start with your income, bills and everyday spending. Your answers will shape what comes next.'
+    : !current ? 'Update just what changed, or select a section to review your answers.'
+      : 'Your completed steps are saved. Finish the remaining questions to see your financial score and a plan built around your goals.'
   const heading = useRef(null)
   const recent = useRef(null)
   useLayoutEffect(() => {
@@ -66,15 +68,17 @@ export default function GuidedHome({ items, data, completed, onOpen, onDashboard
     <section className="setup-home plan-type" aria-labelledby="setup-title">
       <div className="setup-count">
         <span>Your financial snapshot</span>
-        <span>{items.filter(item => item.done).length} of {items.length} sections complete</span>
+        {!starting && <span>{items.filter(item => item.done).length} of {items.length} sections complete</span>}
       </div>
       <h1 id="setup-title" tabIndex={-1} ref={heading}>{title}</h1>
       <p className="setup-intro">{detail}</p>
+      {!current && <div className="mt-5"><PlanCheckIn onSelect={onEditPlan} includeSavings goalName={data.investingGoals?.[0]?.name} /></div>}
       <ol className="setup-list" aria-label="Financial snapshot progress">
-        {items.map((item, index) => {
+        {(starting ? items.slice(0, 1) : items).map((item, index) => {
           const active = item === current
           const recentCheck = completed === item.id && item.done
-          const Row = item.done ? 'button' : 'div'
+          const explore = item.id === 'investing' && !item.done && !active
+          const Row = item.done || explore ? 'button' : 'div'
           return (
             <li key={item.id} data-section={item.id} ref={recentCheck ? recent : null}>
               <Row className="setup-row" data-done={item.done} aria-current={active ? 'step' : undefined}
@@ -85,6 +89,7 @@ export default function GuidedHome({ items, data, completed, onOpen, onDashboard
                   {item.done && <span className="sr-only"> complete. Review</span>}
                   {active && <span className="setup-description">{descriptions[item.id]}</span>}
                 </span>
+                {explore && <span className="guide-link">{item.started ? 'Continue' : 'Explore'} <ChevronRight className="size-4" aria-hidden="true" /></span>}
                 {item.done && <>
                   <span className="setup-recap">{recap(item, data)}</span>
                   <ChevronRight className="size-4 text-canvas-subtle" aria-hidden="true" />

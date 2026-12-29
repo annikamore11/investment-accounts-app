@@ -22,10 +22,42 @@ export function needsWorkplace401kSetup(data) {
     && Number(data.userContribution) === 0
 }
 
-export function isShortTermGoal(goal) {
-  const timeframe = String(goal?.timeframe ?? '').trim()
-  const years = Number(timeframe)
-  return timeframe === '<1' || (years > 0 && years < 3)
+// A calendar month stays fixed across check-ins. Older goals stored years.
+export function calendarMonth(date = new Date()) {
+  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
+}
+
+export function isGoalMonth(value) {
+  return /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value)
+}
+
+function monthIndex(value) {
+  const [year, month] = value.split('-').map(Number)
+  return year * 12 + month - 1
+}
+
+export function goalMonths(goal, today = calendarMonth()) {
+  const value = String(goal?.timeframe ?? '').trim()
+  if (isGoalMonth(value)) return Math.max(0, monthIndex(value) - monthIndex(today))
+  const years = Number(value)
+  return Number.isFinite(years) && years > 0 ? Math.max(1, Math.round(years * 12)) : null
+}
+
+export function suggestedGoalMonth(goal, today = calendarMonth()) {
+  if (isGoalMonth(goal?.timeframe)) return goal.timeframe
+  const months = goalMonths(goal, today)
+  if (!months) return ''
+  return monthAfter(today, months)
+}
+
+export function monthAfter(today, months) {
+  const index = monthIndex(today) + months
+  return Math.floor(index / 12) + '-' + String(index % 12 + 1).padStart(2, '0')
+}
+
+export function isShortTermGoal(goal, today) {
+  const months = goalMonths(goal, today)
+  return goal?.timeframe === '<1' || (months != null && months < 36)
 }
 
 // How someone wants to use a goal account is separate from whether they
@@ -34,16 +66,14 @@ export function getGoalAccountType(goal, setup) {
   return goal?.approach ?? setup?.type ?? (isShortTermGoal(goal) ? 'cash' : 'brokerage')
 }
 
-export const getGoalTimeline = (goal) => {
-  const raw = String(goal?.timeframe ?? '').trim()
-  const years = Number(raw)
-  const hasDate = Number.isFinite(years) && years > 0
+export const getGoalTimeline = (goal, today) => {
+  const months = goalMonths(goal, today)
   const amount = Number(goal?.amount)
   const savedCents = Number.isSafeInteger(goal?.savedCents) && goal.savedCents > 0 ? goal.savedCents : 0
   const remainingCents = Number.isFinite(amount) && amount > 0 ? Math.max(0, Math.round(amount * 100) - savedCents) : null
   const monthlyTarget = remainingCents === 0 ? 0
-    : hasDate && remainingCents != null ? Math.ceil(remainingCents / 100 / (years * 12)) : null
-  return { nearTerm: isShortTermGoal(goal), monthlyTarget, remainingCents, savedCents }
+    : months > 0 && remainingCents != null ? Math.ceil(remainingCents / (100 * months)) : null
+  return { nearTerm: isShortTermGoal(goal, today), monthlyTarget, remainingCents, savedCents }
 }
 
 export function needsGoalAccount(data) {

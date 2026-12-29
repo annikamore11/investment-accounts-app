@@ -31,6 +31,7 @@ export const INITIAL_JOURNEY_DATA = {
   // uses it.
   bankType: '',
 
+  budgetPattern: null,
   needsExpenseHelp: null,
   monthlyExpenses: '',
   expenseBreakdown: {},

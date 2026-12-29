@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chapters, chapterSteps, guidedChecklist, resumeGuidedPlan } from '@/utils/guidedPlan'
+import { chapters, chapterSteps, guidedChecklist, resumeGuidedPlan, snapshotPath } from '@/utils/guidedPlan'
+import { getBudgetMilestone, getMilestones } from '@/utils/planMilestone'
 import { getBudgetCashflow } from '@/utils/budgetMath'
 import { getFocusOptions } from '@/utils/planFocus'
 import { getFocusedPaycheckDraft, getPaycheckDraft, getPaycheckPriorities, getPrioritySplit } from '@/utils/paycheckPlan'
@@ -13,6 +14,20 @@ const sections = [
   section('retirement', ['Other retirement savings', '401(k) details', 'Where your accounts live']),
   section('investing', ['Your goal', 'Goal account']),
 ]
+
+test('the snapshot waits for a complete budget and uses monthly cash flow, not a single payday', () => {
+  const budget = sections[0]
+  const user = { netMonthlyIncome: 3000, monthlyExpenses: 2800, hasDebt: true, debts: [{ minPayment: 200 }] }
+  const path = (updates, state = budget) => snapshotPath(state, getBudgetCashflow({ ...user, ...updates }, state))
+  assert.equal(path({ monthlyExpenses: 100 }, { ...budget, done: false }), 'start')
+  assert.equal(path({}), 'cash')
+  assert.equal(path({ monthlyExpenses: 3000, hasBonusIncome: true, annualBonusAmount: 12000 }), 'cash')
+  assert.equal(path({ monthlyExpenses: 2700, paydayCheck: { balance: '-100' } }), 'growth')
+  assert.equal(path({ monthlyExpenses: 2700, contributesToOtherRetirementAccount: true, rothIraPerPaycheckCents: 10000, payFrequency: 'monthly' }), 'cash')
+  assert.equal(path({ hasDebt: null }), 'review')
+  assert.equal(path({ monthlyExpenses: 100 }, { ...budget, reviewSteps: [{ name: 'Income' }] }), 'review')
+  assert.equal(path({ hasDebt: false, debts: [] }), 'growth')
+})
 
 test('new sections start with an intro without recording an answer or changing question indices', () => {
   for (const [index, [id]] of chapters.entries()) {
@@ -146,6 +161,19 @@ test('automatic focus checks emergency coverage before retirement and counts deb
   assert.deepEqual(getPrioritySplit(30000, 'auto', atTen), { emergency: 9000, goal: 9000, retirement: 9000 })
 })
 
+test('priorities let a tight budget start with bills and postpone savings decisions', () => {
+  const input = { ...snapshot, monthlyExpenses: 10000 }
+  const flow = getBudgetCashflow(input)
+  assert.equal(flow.status, 'shortfall')
+  const [first] = getFocusOptions(input, flow, true)
+  for (const status of ['shortfall', 'balanced']) {
+    assert.deepEqual(getFocusOptions(input, { ...flow, status }, true).map(option => option.value), ['auto'])
+  }
+  assert.equal(first.value, 'auto')
+  assert.match(first.description, /bills and cards/)
+  assert.deepEqual(getFocusedPaycheckDraft(input, flow, true), getPaycheckDraft(input, flow))
+})
+
 test('priorities compare recorded progress with the goals used for the paycheck plan', () => {
   const input = { ...snapshot, emergencyFundCurrentAmount: 4399,
     investingGoals: [{ name: 'Trip', amount: 5000, savedCents: 200000, timeframe: '1' }] }
@@ -201,4 +229,57 @@ test('missing retirement or emergency answers never create an automatic split', 
   const blank = { ...snapshot, emergencyFundCurrentAmount: '' }
   assert.deepEqual(getFocusedPaycheckDraft(blank, flow, true), getPaycheckDraft(blank, flow))
   assert.deepEqual(getFocusedPaycheckDraft(snapshot, flow, false), getPaycheckDraft(snapshot, flow))
+})
+
+test('milestones reflect funded priorities and recorded progress, independent of payday estimates', () => {
+  const data = { ...snapshot, emergencyFundGoal: 3000, emergencyFundCurrentAmount: 1200,
+    planFocus: { kind: 'goal' }, investingGoals: [{ name: 'Trip', amount: 1000, savedCents: 12500 }],
+    paydayCheck: { focus: true, balance: '-100' } }
+  const flow = getBudgetCashflow(data)
+  const milestone = (updates, allocations = { emergency: 20000, goal: 5000 }) =>
+    getMilestones({ ...data, ...updates }, flow, allocations)[0]
+  assert.deepEqual(milestone({}), { section: 'investing', name: 'Trip', target: 100000, saved: 12500, remaining: 87500, monthly: 5000 })
+  assert.equal(milestone({}, { emergency: 20000 }).remaining, 180000)
+  const reached = milestone({ emergencyFundCurrentAmount: 3500 })
+  assert.equal(reached.remaining, 0)
+  assert.equal(reached.saved, 350000)
+  assert.equal(reached.section, 'emergencyFund')
+  const trip = { name: 'Trip', amount: 1000 }
+  assert.equal(milestone({ investingGoals: [trip] }).saved, null)
+  assert.equal(milestone({ investingGoals: [{ ...trip, savedCents: 0 }] }).saved, 0)
+  const finished = milestone({ investingGoals: [{ ...trip, savedCents: 105000 }] })
+  assert.equal(finished.saved, 105000)
+  assert.equal(finished.remaining, 0)
+  assert.equal(milestone({ emergencyFundCurrentAmount: 3500 }, { goal: 5000 }).name, 'Trip')
+  assert.equal(milestone({}, {}).monthly, 0)
+})
+
+test('completed plans keep the current goal first and include other recorded milestones', () => {
+  const data = { ...snapshot, emergencyFundGoal: 8000, emergencyFundCurrentAmount: 1200,
+    retirementBalanceCents: 1000000, investingGoals: [{ name: 'Home down payment', amount: 62000, savedCents: 2960000 }] }
+  const flow = getBudgetCashflow(data)
+  const cards = getMilestones(data, flow, { goal: 85000 }, { plannedRate: 13 })
+  assert.deepEqual(cards.map(card => card.section), ['investing', 'emergencyFund', 'retirement'])
+  assert.equal(cards[1].monthly, 0)
+  assert.equal(cards[1].saved, 120000)
+  assert.equal(cards[2].saved, 1000000)
+  assert.equal(cards[2].retirement.plannedRate, 13)
+  assert.deepEqual(getMilestones({ ...data, investingGoals: [] }, flow, {}).map(card => card.section), ['emergencyFund', 'retirement'])
+  assert.deepEqual(getMilestones({}, flow, {}), [])
+})
+
+test('the monthly gap is treated as recurring only when the person confirms it', () => {
+  const flow = getBudgetCashflow({ netMonthlyIncome: 3000, monthlyExpenses: 3150, hasDebt: true, debts: [{ minPayment: 200 }] })
+  assert.equal(getBudgetMilestone(flow, null), null)
+  assert.equal(getBudgetMilestone(flow, 'typical').milestone, 'Close the $350 monthly gap.')
+  const unusual = getBudgetMilestone(flow, 'one-time')
+  const unsure = getBudgetMilestone(flow, 'unsure')
+  assert.notDeepEqual(unusual.steps, unsure.steps)
+  for (const plan of [unusual, unsure]) {
+    assert.match(plan.detail, /\$350 gap this month/)
+    assert.doesNotMatch(plan.milestone, /monthly gap/)
+  }
+  assert.equal(getBudgetMilestone({ ...flow, status: 'balanced', availableCents: 0 }, 'typical').milestone, 'Finish the month with money left over.')
+  assert.equal(getBudgetMilestone({ ...flow, status: 'surplus', availableCents: 1 }, 'typical'), null)
+  assert.equal(getBudgetMilestone({ ...flow, hasDebtInfo: false }, 'one-time'), null)
 })

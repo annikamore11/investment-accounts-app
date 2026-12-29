@@ -1,4 +1,11 @@
-// Onboarding ends when the user saves their priority.
+// The checklist retains all progress, even when the app only shows Budget.
+// Use recurring income, never a bonus or the balance of a single paycheck.
+export function snapshotPath(budget, flow) {
+  if (!budget.done) return 'start'
+  if (!flow.hasDebtInfo || flow.status === 'unknown') return 'review'
+  return flow.status === 'surplus' ? 'growth' : 'cash'
+}
+
 export const chapters = [
   ['budget', 'Budget'],
   ['emergencyFund', 'Emergency fund'],

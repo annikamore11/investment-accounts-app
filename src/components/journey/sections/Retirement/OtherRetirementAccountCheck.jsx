@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import StepContainer from '@/components/ui/StepContainer'
 import StepPrompt from '@/components/ui/StepPrompt'
+import AccountSetupQuestion from '@/components/ui/AccountSetupQuestion'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
 import useStepTransition from '@/hooks/useStepTransition'
@@ -24,25 +25,16 @@ const MAX_OUT_OPTIONS = [
   { value: false, label: 'No' },
 ]
 
-const WALKTHROUGH_QUESTION = 'Would you like a Fidelity Roth IRA walkthrough added to your plan?'
-const ADD_WALKTHROUGH_OPTIONS = [
-  { value: true, label: 'Yes, add to my plan' },
-  { value: false, label: 'No, I’ll manage it myself' },
-]
-
 const asDollars = (cents) => cents == null ? '' : String(cents / 100)
 
-const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep }) => {
+const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep, currentOnly = false }) => {
   const workplace = journeyData.hasEmployer401k === true
   const [hasRoth, setHasRoth] = useState(journeyData.contributesToOtherRetirementAccount ?? null)
   const [percent, setPercent] = useState(() => String(journeyData.rothIraPerPaycheckCents == null ? journeyData.otherRetirementAccountPercent ?? '' : getRothRate(journeyData)))
   const [paycheckCents, setPaycheckCents] = useState(journeyData.rothIraPerPaycheckCents ?? null)
   const [catchUp, setCatchUp] = useState(journeyData.age === '46+' && journeyData.rothIraCatchUp === true)
   const [willMax, setWillMax] = useState(journeyData.willMaxRothIRA ?? null)
-  const [addWalkthrough, setAddWalkthrough] = useState(
-    journeyData.contributesToOtherRetirementAccount === false && journeyData.rothIraSetupDeferred != null
-      ? !journeyData.rothIraSetupDeferred : null
-  )
+  const [addWalkthrough, setAddWalkthrough] = useState(journeyData.rothIraSetupDeferred !== true)
   const [deposit, setDeposit] = useState(asDollars(journeyData.rothIraStartingCents))
   const { isExiting, transitionTo } = useStepTransition()
   const annualCents = projectedRothCents(journeyData, percent, paycheckCents)
@@ -51,6 +43,16 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
   const validDeposit = hasRoth || deposit === '' || parseBalanceCents(deposit) !== null
 
   const handleNext = () => {
+    if (currentOnly) {
+      updateJourneyData({
+        contributesToOtherRetirementAccount: hasRoth,
+        otherRetirementAccountPercent: hasRoth ? Number(percent) : '',
+        rothIraPerPaycheckCents: hasRoth ? paycheckCents : null,
+        ...(!hasRoth && journeyData.rothIraSetupDeferred == null && { rothIraSetupDeferred: true }),
+      })
+      transitionTo(nextStep)
+      return
+    }
     updateJourneyData({
       contributesToOtherRetirementAccount: hasRoth,
       otherRetirementAccountPercent: hasRoth ? Number(percent) : '',
@@ -71,10 +73,10 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
 
   return (
     <StepContainer preview={{ contributesToOtherRetirementAccount: hasRoth, otherRetirementAccountPercent: percent, rothIraPerPaycheckCents: paycheckCents }}
-      title="Your Roth IRA"
+      title={currentOnly ? 'Current Roth IRA contributions' : 'Your Roth IRA'}
       isExiting={isExiting}
     >
-      <div className="mb-6 space-y-3 rounded-xl border border-primary-300 bg-onboarding-field p-4 text-sm leading-relaxed text-primary-700">
+      {!currentOnly && <div className="mb-6 space-y-3 rounded-xl border border-primary-300 bg-onboarding-field p-4 text-sm leading-relaxed text-primary-700">
         {workplace && (
           <p><strong className="text-primary-900">Your 401(k)</strong> lets you invest part of each paycheck through work. Your employer may add money too. We’ll check that match next.</p>
         )}
@@ -82,25 +84,17 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
           <strong className="text-primary-900">A Roth IRA</strong> is a personal retirement account{workplace ? ', separate from your 401(k)' : ' you can open without an employer'}.
           {' '}You contribute after-tax money. It can stay in cash until you choose investments or set up automatic investing. If you meet the rules, you can withdraw your savings and earnings tax-free in retirement.
         </p>
-      </div>
+      </div>}
 
       <StepPrompt label="Do you already have a Roth IRA?">
         Count an open Roth IRA even if it’s empty. A Roth 401(k) through work is a different account.
       </StepPrompt>
       <OptionGrid className="[--option-columns:2]" options={ACCOUNT_OPTIONS} selectedValue={hasRoth} onChange={setHasRoth} groupLabel="Do you already have a Roth IRA?" />
 
-      {hasRoth === false && (
-        <div className="mt-5 animate-fadeIn">
-          <StepPrompt label={WALKTHROUGH_QUESTION}>
-            We’ll walk you through checking eligibility and opening a Roth IRA during account setup. No money moves here.
-          </StepPrompt>
-          <OptionGrid
-            options={ADD_WALKTHROUGH_OPTIONS}
-            selectedValue={addWalkthrough}
-            onChange={setAddWalkthrough}
-            groupLabel={WALKTHROUGH_QUESTION}
-            className="mb-6"
-          />
+      {!currentOnly && hasRoth === false && (
+        <div className="space-y-5">
+          <AccountSetupQuestion account="a Fidelity Roth IRA"
+            value={addWalkthrough} onChange={setAddWalkthrough} />
           <SavingsAmount
             id="roth-deposit"
             label="How much could you put into a new Roth IRA today?"
@@ -129,16 +123,16 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
           <p className="mt-2 text-sm text-primary-600">
             {Number(percent) > 100 ? 'Enter a rate up to 100% of your income.' : 'Enter 0 if you don’t contribute regularly.'}
           </p>
-          <RothLimitNote
+          {!currentOnly && <RothLimitNote
             data={{ ...journeyData, rothIraCatchUp: catchUp }}
             amountCents={annualCents}
             recurring
             onCatchUpChange={setCatchUp}
-          />
+          />}
         </div>
       )}
 
-      {regularSavings && validRate && (
+      {!currentOnly && regularSavings && validRate && (
         <div className="mt-6 animate-fadeIn">
           <StepPrompt label="Will you reach your IRA contribution limit this year?">
             Count what you’ve already put into traditional and Roth IRAs this year, plus what you expect to add by the contribution deadline.
@@ -150,8 +144,8 @@ const OtherRetirementAccountCheck = ({ journeyData, updateJourneyData, nextStep 
       <StepNavigation
         onNext={handleNext}
         canGoNext={hasRoth !== null && (hasRoth
-          ? validRate && (!regularSavings || willMax !== null)
-          : addWalkthrough !== null && validDeposit)}
+          ? validRate && (currentOnly || !regularSavings || willMax !== null)
+          : currentOnly || validDeposit)}
         isExiting={isExiting}
       />
     </StepContainer>

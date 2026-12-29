@@ -41,7 +41,7 @@ const GoalPanel = ({ goal, accountType, target, timeline }) => {
         {target > 0 && <FactRow label="Savings target" value={formatDollars(target)} />}
         <FactRow label="Saved or invested" value={goal.savedCents == null ? 'Not recorded' : formatCents(savedCents)} />
         {remainingCents != null && <FactRow label="Left to save" value={formatCents(remainingCents)} />}
-        {timeline && <FactRow label="Time until goal" value={timeline} />}
+        {timeline && <FactRow label="Goal timeline" value={timeline} />}
         {monthlyTarget != null && (
           <FactRow
             label="To get there"
@@ -99,10 +99,10 @@ const InvestingTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionS
     {
       label: 'Monthly savings needed',
       value: monthlyTarget != null ? formatDollars(monthlyTarget) : null,
-      caption: monthlyTarget === 0 ? 'Target reached' : monthlyTarget == null ? 'Add a target and a timeline in years' : goalTargetSummary(goal).explanation,
+      caption: monthlyTarget === 0 ? 'Target reached' : goalTargetSummary(goal).explanation,
     },
     { label: 'Savings target', value: target > 0 ? formatDollars(target) : null, caption: goal.savedCents == null ? goal.name : `${goal.name} · ${formatCents(savedCents)} saved` },
-    { label: 'Time until goal', value: timeline },
+    { label: 'Goal timeline', value: timeline },
   ]
   const tiers = accountType === 'cash' ? [] : plan.tiers.filter((tier) => TOPIC_TIER_IDS.includes(tier.id))
   const views = [

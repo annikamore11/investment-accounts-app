@@ -1,80 +1,55 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { ArrowRight, Check, LockOpen } from 'lucide-react'
+import { useLayoutEffect, useRef } from 'react'
+import { ArrowRight, ChartNoAxesCombined, Check, ChevronRight } from 'lucide-react'
+import { formatCents } from '@/utils/paycheckPlan'
+import styles from './SectionUnlockReveal.module.css'
 
-const FIRST_ROW_MS = 500
-const ROW_STAGGER_MS = 420
-
-const SectionUnlockReveal = ({ sectionLabel, opened, chooseFocus, onDone }) => {
-  const [shown, setShown] = useState(0)
-  const count = opened.length
-
-  useEffect(() => {
-    const timers = Array.from({ length: count }, (_, i) =>
-      setTimeout(() => setShown(i + 1), FIRST_ROW_MS + i * ROW_STAGGER_MS)
-    )
-    return () => timers.forEach(clearTimeout)
-  }, [count])
-
-  return (
-    <div className="plan-type mx-auto flex min-h-[70vh] w-full max-w-2xl flex-col justify-center py-10">
-      <div className="text-center">
-        <span className="tier-unlock-pop mx-auto grid h-20 w-20 place-items-center rounded-full bg-accent-green-500 text-white">
-          <Check className="h-10 w-10" strokeWidth={3.5} aria-hidden="true" />
-        </span>
-        <h1 className="mt-6 text-3xl font-bold tracking-tight text-canvas-heading md:text-4xl">
-          {sectionLabel} done
-        </h1>
-        <p className="mx-auto mt-3 max-w-md text-base text-canvas-muted md:text-[17px]">
-          See which milestones you’ve reached and what to work on next.
-        </p>
-      </div>
-
-      <button
-        type="button"
-        onClick={onDone}
-        className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 py-4 text-base font-bold text-primary-900 transition-colors hover:bg-amber-500 sm:px-6 sm:text-[17px]"
-      >
-        See my starting Monjoy Score
-        <ArrowRight className="size-[18px] shrink-0" strokeWidth={2.5} aria-hidden="true" />
-      </button>
-
-      {count > 0 && (
-        <>
-          <p className="mt-8 mb-3 text-[13px] font-bold uppercase tracking-wider text-canvas-subtle">
-            {count === 1 ? 'One section just opened' : `${count === 3 ? 'Three' : count} sections just opened`}
-          </p>
-
-          <ul className="space-y-2.5">
-            {opened.map((section, index) => (
-              <li
-                key={section.id}
-                className={`achievement-banner-in flex items-center gap-3.5 rounded-xl border border-chrome-border bg-chrome-panel p-4 ${
-                  index < shown ? '' : 'invisible'
-                }`}
-                style={{ animationDelay: `${index * 40}ms` }}
-              >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent-green-500/15">
-                  <LockOpen className="h-4 w-4 text-canvas-success" aria-hidden="true" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-base font-bold text-canvas-heading">{section.label}</span>
-                  <span className="block text-[13px] text-canvas-subtle">{section.unlockReason}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          <p className="mt-4 text-sm leading-relaxed text-canvas-subtle">
-            {chooseFocus
-              ? 'Explore emergency savings, retirement and investing. Then choose what to focus on first.'
-              : 'You can update any of these sections as your plans change.'}
-          </p>
-        </>
-      )}
-    </div>
-  )
+function Sprout() {
+  return <svg className={styles.art} viewBox="0 0 320 180" fill="none" aria-hidden="true">
+    <circle cx="160" cy="90" r="80" fill="white" opacity=".06" />
+    <circle cx="160" cy="90" r="66" stroke="#c6f4ce" strokeOpacity=".3" strokeDasharray="2 6" />
+    <path className={styles.line} d="M76 142 Q161 130 244 142 M160 135 Q166 87 137 68" pathLength="1" stroke="#b9efbf" strokeWidth="4" strokeLinecap="round" />
+    <g className={styles.leaf}>
+      <path d="M154 96 C115 101 99 82 97 49 C129 45 160 62 154 96" fill="#b1ecb8" />
+      <path d="M159 107 Q146 77 114 63" stroke="#386a5b" strokeWidth="3" strokeLinecap="round" />
+    </g>
+    <g className={styles.leaf} style={{ animationDelay: '.48s' }}>
+      <path d="M163 88 C162 46 190 29 228 31 C226 64 210 92 163 88" fill="#e4f9c3" />
+      <path d="M160 106 Q169 65 209 46" stroke="#54846b" strokeWidth="3" strokeLinecap="round" />
+    </g>
+    {[[66,71],[246,102],[130,27],[94,118],[258,57],[190,122]].map(([x,y],i) => (
+      <g transform={'translate(' + x + ' ' + y + ')'} key={x}>
+        <path className={styles.star} style={{ animationDelay: (.7 + i * .066) + 's' }} fill={i % 2 ? '#ffe09c' : '#d2f8de'}
+          d={i % 2 ? 'M0 -4 a4 4 0 1 0 .01 0' : 'M0 -10 Q1 -1 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10'} />
+      </g>
+    ))}
+    <g className={styles.burst}>
+      {Array.from({ length: 14 }, (_, i) => <g key={i} transform={'translate(160 91) rotate(' + i * 360 / 14 + ')'}>
+        <path d="M0 -87 l3 -9" stroke={['#ffe09c','#c0cef9','#adf4cb'][i % 3]} strokeWidth="4" strokeLinecap="round" />
+      </g>)}
+    </g>
+  </svg>
 }
 
-export default SectionUnlockReveal
+export default function SectionUnlockReveal({ flow, onDone, onExplore, changeSummary }) {
+  const title = useRef(null)
+  useLayoutEffect(() => { title.current?.focus({ preventScroll: true }) }, [])
+  return <section className={'plan-type ' + styles.reveal} aria-labelledby="unlock-title">
+    <div className={styles.hero}>
+      <p className="flex items-center justify-center gap-2 text-sm font-semibold"><Check size={18} /> Budget &amp; Income complete</p>
+      <Sprout />
+      <h1 id="unlock-title" ref={title} tabIndex={-1} className="font-display outline-none">You’ve unlocked Investing!</h1>
+      {changeSummary && <p className="mt-4 text-sm font-semibold text-white" role="status">{changeSummary}</p>}
+      <p className="mx-auto mt-4 max-w-[44ch] leading-relaxed text-white/90">Your budget shows about {formatCents(flow.availableCents)} left each month. Continue your snapshot to check your savings and retirement contributions, or explore investing now.</p>
+    </div>
+    <button type="button" className={styles.next} onClick={onExplore}>
+      <ChartNoAxesCombined aria-hidden="true" /> Investing <span>Explore</span><ChevronRight size={16} aria-hidden="true" />
+    </button>
+    <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+      <button type="button" className="plan-action" onClick={onDone}>
+        Continue my snapshot <ArrowRight className="size-4" />
+      </button>
+    </div>
+  </section>
+}

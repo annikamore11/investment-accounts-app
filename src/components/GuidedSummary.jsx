@@ -20,10 +20,10 @@ function figures(id, step, data, flow, score, retirementKnown) {
       ['Work', jobNames[data.employment] || '—'],
       ...(data.employment === 'employed-company' ? [['Workplace plan', data.hasEmployer401k == null ? '—' : data.hasEmployer401k ? 'Offered' : 'No or unsure']] : []),
       ['Age range', data.age || '—'],
-    ], 'Your answers determine which retirement questions we’ll ask. Next, we’ll add up your monthly spending.']
+    ], 'Next, we’ll compare your regular expenses with what you take home.']
   }
   if (step === 'Monthly spending' || step === 'Debt') {
-    return ['Monthly commitments', money(expenses), budget, 'We’ll use these expenses to set your emergency savings target. Count each bill once.']
+    return ['Monthly commitments', money(expenses), budget, 'Count each bill once. We’ll subtract these regular costs from your take-home pay.']
   }
   if (step === 'Income') {
     const pay = getMoneyFlow(data)
@@ -33,9 +33,7 @@ function figures(id, step, data, flow, score, retirementKnown) {
       [pay.taxesWithheld ? 'Tax & payroll deductions' : 'Tax set-aside', entered ? money(pay.gross - pay.net) : '—'],
       ['Monthly expenses', money(expenses)],
       ['After expenses', entered ? money(pay.net - expenses) : '—'],
-    ], pay.bonus.gross && data.hasEmployer401k && !data.bonus401kMode
-      ? 'You can add 401(k) deductions from your bonus or commission in Retirement.'
-      : 'We use regular pay for recurring expenses and savings.', pay.bonus]
+    ], 'We compare regular pay with recurring expenses. Bonuses and commissions are separate.', pay.bonus]
   }
   if (id === 'budget') {
     return ['Starting financial score', score.score + ' / 100', [
@@ -83,7 +81,30 @@ function figures(id, step, data, flow, score, retirementKnown) {
     flow.status === 'unknown' ? 'We need your pay and spending to calculate what’s available.' : 'This is what’s left after regular spending, debt minimums and current Roth IRA contributions.']
 }
 
+export function MonthlyBudgetSummary({ flow }) {
+  const known = flow.hasDebtInfo && flow.status !== 'unknown'
+  const gap = flow.status === 'shortfall'
+  const title = !known ? 'Your monthly budget' : gap ? 'Monthly gap' : 'Left each month'
+  const rows = [
+    ['Take-home pay', flow.hasIncome ? money(flow.net) : '—'],
+    ['Regular expenses', flow.hasSpending ? money(-flow.expenses || 0) : '—'],
+    ['Debt minimums', flow.hasDebtInfo ? money(-flow.debtMinPayments || 0) : '—'],
+  ]
+  if (flow.iraMonthly > 0) rows.push(['Roth IRA from checking', money(-flow.iraMonthly)])
+  return <aside className="guide-numbers" aria-label={title}>
+    <p>{title}</p>
+    <div className="guide-figure">{known ? formatCents(Math.abs(flow.availableCents)) : 'Incomplete'}</div>
+    <dl>{rows.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>)}</dl>
+    <p>{!known ? 'Add the missing amounts to see how much your regular pay covers.'
+      : gap ? 'This is how much more goes out than comes in each month.'
+        : 'Your regular costs use all of your take-home pay.'}</p>
+  </aside>
+}
+
 export default function GuidedSummary({ id, step, data, flow, score, retirementKnown }) {
+  if (id === 'budget' && step === 'Summary' && (flow.status !== 'surplus' || !flow.hasDebtInfo)) {
+    return <MonthlyBudgetSummary flow={flow} />
+  }
   const [label, value, rows, tip, bonus, explanation] = figures(id, step, data, flow, score, retirementKnown)
   return (
     <aside className="guide-numbers" aria-label="Your numbers">
