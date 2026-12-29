@@ -201,6 +201,7 @@ export const MoneyFlow = ({ journeyData, perPaycheck = false, paycheckPlan }) =>
         kind="take-home"
       />
 
+      {cashflow.leave && <FlowRow label="Unpaid time off reserve" amount={Math.round(per(cashflow.leave.monthlyCents))} format={formatCents} />}
       {expenses > 0 && <FlowRow label="Living expenses" amount={per(expenses)} />}
       {debtMinPayments > 0 && (
         <FlowRow label="Minimum debt payments" amount={per(debtMinPayments)} />

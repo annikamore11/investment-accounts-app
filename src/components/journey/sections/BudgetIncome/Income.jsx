@@ -4,10 +4,15 @@ import { useState } from 'react'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
 import OptionGrid from '@/components/ui/OptionGrid'
+import MonthPicker from '@/components/ui/MonthPicker'
+import { calendarMonth, monthAfter } from '@/utils/accountSetup'
+import { goalMonthLabel } from '@/utils/goalAccount'
+import { formatCents } from '@/utils/paycheckPlan'
 import StepPrompt from '@/components/ui/StepPrompt'
 import InfoBox from '@/components/ui/InfoBox'
 import useStepTransition from '@/hooks/useStepTransition'
 import {
+  canPlanUnpaidLeave,
   getDebtMinPayments,
   getEnteredMonthlyPay,
   getIncomeFigures,
@@ -20,7 +25,7 @@ import {
   isNoIncomeTaxState,
 } from '@/utils/taxEstimate'
 
-const BONUS_OPTIONS = [
+const YES_NO_OPTIONS = [
   { value: true, label: 'Yes' },
   { value: false, label: 'No' },
 ]
@@ -86,6 +91,69 @@ const Switch = ({ value, onChange, options, label }) => (
   </div>
 )
 
+function LeaveQuestion({ value, onChange, reserve, today, expired }) {
+  const question = 'Does taking time off reduce your paycheck?'
+  const patch = fields => onChange({ ...value, ...fields })
+  const dated = value?.by != null
+  const invalidDays = value && value.days !== '' && (!Number.isInteger(value.days) || value.days < 1 || value.days > value.workdays * 52)
+
+  return <div className="mb-8">
+    <StepPrompt label={question} />
+    <p className="-mt-1 mb-3 text-sm leading-relaxed text-primary-700">
+      {expired && 'Your previous time off plan has ended. '}
+      Optional. Skip this if unpaid days are already reflected in the pay you entered.
+    </p>
+    <OptionGrid options={YES_NO_OPTIONS} selectedValue={value == null ? null : Boolean(value)}
+      onChange={yes => onChange(yes ? value || { days: '', workdays: 5 } : false)} groupLabel={question} />
+    {value && <div className="mt-4 space-y-4">
+      <div>
+        <label className="mb-2 block font-medium" htmlFor="leave-days">
+          {dated ? 'How many unpaid workdays will you take?' : 'About how many unpaid workdays do you expect in the next year?'}
+        </label>
+        <input id="leave-days" type="text" inputMode="numeric" value={value.days} placeholder="e.g. 10"
+          className="w-full rounded-lg border border-primary-300 bg-onboarding-field px-4 py-3 text-base"
+          aria-invalid={Boolean(invalidDays)} aria-describedby="leave-hint"
+          onChange={event => {
+            const input = event.target.value
+            if (/^[0-9]{0,3}$/.test(input)) patch({ days: input === '' ? '' : Number(input) })
+          }} />
+        <p id="leave-hint" className="mt-1 text-sm text-primary-700">{invalidDays
+          ? 'Enter between 1 and ' + value.workdays * 52 + ' workdays.'
+          : 'Count only days you would normally work. Leave out paid vacation and holidays.'}</p>
+      </div>
+      <details className="text-sm text-primary-700">
+        <summary className="cursor-pointer font-medium">Based on a {value.workdays}-day workweek · Adjust</summary>
+        <p className="my-2">We divide your regular yearly take-home pay by 52 weeks and your usual workdays per week. Your actual pay reduction may differ.</p>
+        <label className="flex items-center gap-3">Usual workdays per week
+          <select value={value.workdays} onChange={event => patch({ workdays: Number(event.target.value) })}
+            className="rounded-lg border border-primary-300 bg-onboarding-field px-3 py-2 text-base">
+            {[1, 2, 3, 4, 5, 6, 7].map(n => <option key={n}>{n}</option>)}
+          </select>
+        </label>
+      </details>
+      <label className="flex min-h-11 items-center gap-3 font-medium">
+        <input type="checkbox" checked={dated} className="size-5 shrink-0 accent-accent-green-600"
+          onChange={event => patch({ by: event.target.checked ? '' : null, start: event.target.checked ? today : null })} />
+        Save for a specific break
+      </label>
+      {dated && <div>
+        <label id="leave-month-label" htmlFor="leave-month" className="mb-2 block font-medium">First month with a smaller paycheck</label>
+        <MonthPicker id="leave-month" title="Choose the first month with reduced pay" value={value.by}
+          min={monthAfter(today, 1)} max={monthAfter(today, 12)}
+          onChange={by => patch({ by, start: today })}
+          hint="Choose a month in the next year. We’ll plan to have the full amount ready before it begins." />
+      </div>}
+      {reserve && <div className="rounded-xl bg-accent-green-50 p-4 text-sm leading-relaxed text-primary-800" aria-live="polite">
+        <p>Estimated missed take-home pay <strong>{formatCents(reserve.targetCents)}</strong></p>
+        <p className="mt-1 text-base font-semibold text-accent-green-700">Set aside {formatCents(reserve.monthlyCents)} a month</p>
+        <p>{dated
+          ? 'Have it ready before ' + goalMonthLabel(value.by) + '. This assumes you start in ' + goalMonthLabel(value.start) + '.'
+          : 'We’ll spread this over 12 months.'} Use this money when a paycheck is smaller.</p>
+      </div>}
+    </div>}
+  </div>
+}
+
 // We need take-home (for the budget) and gross (for retirement
 // percentages), but asking for both meant two numbers to look up, and
 // whichever one someone didn't have to hand got invented. So: one real
@@ -111,6 +179,9 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
   // Set only if they correct the estimate. Once they have, both figures
   // are theirs and neither is flagged as estimated.
   const [override, setOverride] = useState(savedPay.override)
+  const today = calendarMonth()
+  const expired = Boolean(journeyData.unpaidLeave?.by && journeyData.unpaidLeave.by <= today)
+  const [leave, setLeave] = useState(expired ? null : journeyData.unpaidLeave ?? null)
   const [hasBonusIncome, setHasBonusIncome] = useState(journeyData.hasBonusIncome ?? null)
   const [annualBonusAmount, setAnnualBonusAmount] = useState(String(journeyData.annualBonusAmount || ''))
   const { isExiting, transitionTo } = useStepTransition()
@@ -149,20 +220,24 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
   const settledOther = givingGross ? netMonthly : grossMonthly
   const debtMinPayments = getDebtMinPayments(journeyData)
   const totalExpenses = (Number(journeyData.monthlyExpenses) || 0) + debtMinPayments
+  const showLeave = canPlanUnpaidLeave({ ...journeyData, ...payInput }) && netMonthly > 0 && isPayAmount(amount)
+  const incompleteLeave = leave && leave.by === ''
   const updated = {
     ...payInput,
     grossMonthlyIncome: amount ? grossMonthly : '',
     netMonthlyIncome: amount ? netMonthly : '',
     incomeEstimatedSide: estimatedSide,
+    unpaidLeave: showLeave && !incompleteLeave ? leave : null,
     hasBonusIncome,
     annualBonusAmount: hasBonusIncome === true ? Number(annualBonusAmount) || 0 : '',
     ...(hasBonusIncome === false ? { bonus401kMode: null, bonus401kPercent: null } : {}),
   }
-  const { bonus, bonusMonthly, leftover, leftoverWithBonus, coveredByBonus } = getMoneyFlow({ ...journeyData, ...updated })
+  const { leave: reserve, bonus, bonusMonthly, leftover, leftoverWithBonus, coveredByBonus } = getMoneyFlow({ ...journeyData, ...updated })
 
   const isComplete =
     Boolean(frequency) && isPayAmount(amount)
     && (givingGross || enteredMonthly === 0 || retirementTreatment !== null)
+    && (!showLeave || !leave || Boolean(reserve))
     && hasBonusIncome !== null && (hasBonusIncome === false || Number.isSafeInteger(bonus.gross) && bonus.gross > 0)
 
   const handleNext = () => {
@@ -374,12 +449,14 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
         </div>
       )}
 
+      {showLeave && <LeaveQuestion value={leave} onChange={setLeave} {...{ reserve, today, expired }} />}
+
       {frequency && isPayAmount(amount) && (
         <div className="mb-8 animate-fadeIn">
           <StepPrompt label="Any bonuses, commission, or other irregular income?">
             Commission, bonuses, and occasional extra pay all count here — just not the regular pay you entered above.
           </StepPrompt>
-          <OptionGrid options={BONUS_OPTIONS} selectedValue={hasBonusIncome} onChange={setHasBonusIncome} groupLabel="Any bonuses, commission, or other irregular income?" />
+          <OptionGrid options={YES_NO_OPTIONS} selectedValue={hasBonusIncome} onChange={setHasBonusIncome} groupLabel="Any bonuses, commission, or other irregular income?" />
 
           {hasBonusIncome === true && (
             <div className="mt-4 animate-fadeIn rounded-xl border-2 border-primary-300 bg-primary-50 p-4">
@@ -427,6 +504,7 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
         }`}>
           <p className="mb-1 text-xs text-primary-700">
             After expenses{debtMinPayments > 0 ? ' & minimum debt payments' : ''} of {money(totalExpenses)}
+            {reserve && ' and ' + formatCents(reserve.monthlyCents) + ' for unpaid time off'}
           </p>
           <p className="text-xl font-bold">
             {leftoverWithBonus >= 0 ? (

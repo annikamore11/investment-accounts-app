@@ -9,9 +9,19 @@ import FinancialOverview, { CurrentStepHero } from './FinancialOverview'
 import OptionGrid from './ui/OptionGrid'
 import HeroBackdrop from './HeroBackdrop'
 import { MonthlyBudgetSummary } from './GuidedSummary'
+import SectionDetails from './SectionDetails'
 import IncomeChangeNotice from './IncomeChangeNotice'
 
 const money = dollars => formatCents(Math.round(dollars * 100))
+
+function reserveSummary(flow) {
+  if (!flow.leave || flow.status === 'unknown' || flow.availableCents > 0) return null
+  const before = flow.availableCents + flow.leave.monthlyCents
+  const reserve = formatCents(flow.leave.monthlyCents)
+  if (before < 0) return 'Your monthly gap of ' + formatCents(-flow.availableCents) + ' includes ' + reserve + ' planned for unpaid time off.'
+  return 'You have ' + formatCents(before) + ' left each month before your ' + reserve + ' time off reserve. ' +
+    (flow.availableCents < 0 ? 'That leaves a gap of ' + formatCents(-flow.availableCents) + '.' : 'The reserve uses the full amount.')
+}
 
 export function BudgetPatternQuestion({ flow, pattern, backButton, onSave }) {
   const [answer, setAnswer] = useState(budgetPatterns.find(item => item.value === pattern)?.value)
@@ -19,9 +29,9 @@ export function BudgetPatternQuestion({ flow, pattern, backButton, onSave }) {
   return <div className="guide-columns">
     <div className="space-y-5">
       <h2 className="guide-title">Let’s get you back on track.</h2>
-      <p className="leading-relaxed text-canvas-muted">{flow.status === 'shortfall'
+      <p className="leading-relaxed text-canvas-muted">{reserveSummary(flow) ?? (flow.status === 'shortfall'
         ? 'Based on your answers, your monthly costs are ' + formatCents(-flow.availableCents) + ' higher than your take-home pay.'
-        : 'Based on your answers, your monthly costs use all of your take-home pay.'}</p>
+        : 'Based on your answers, your monthly costs use all of your take-home pay.')}</p>
       <div>
         <p className="mb-3 font-semibold text-canvas-heading">{question}</p>
         <OptionGrid options={budgetPatterns} columns={1} groupLabel={question} selectedValue={answer} onChange={setAnswer}
@@ -38,16 +48,17 @@ export function BudgetPatternQuestion({ flow, pattern, backButton, onSave }) {
   </div>
 }
 
-function BudgetReview({ flow, snapshot, onEdit, onOpen, notice, onAcknowledge }) {
+function BudgetReview({ flow, onEdit, onOpen, notice, onAcknowledge }) {
   const rows = [
     ['Income', 'Take-home pay', flow.hasIncome && money(flow.net)],
     ['Monthly spending', 'Regular expenses', flow.hasSpending && money(flow.expenses)],
     ['Debt', 'Debt minimums', flow.hasDebtInfo && money(flow.debtMinPayments)],
+    ...(flow.leave ? [['Income', 'Unpaid time off', formatCents(flow.leave.monthlyCents)]] : []),
   ]
   const known = flow.status !== 'unknown' && flow.hasDebtInfo
   return <div className="guided-plan action-plan plan-type mx-auto max-w-[56rem] space-y-6 pb-10">
     <header className="guide-header">
-      <h1 className="text-sm font-semibold text-plan-action">{snapshot ? 'Your financial snapshot' : 'Budget & Income'}</h1>
+      <h1 className="text-sm font-semibold text-plan-action">Your financial snapshot</h1>
     </header>
     <IncomeChangeNotice notice={notice} onAcknowledge={onAcknowledge} />
     <div className="guide-columns">
@@ -58,7 +69,7 @@ function BudgetReview({ flow, snapshot, onEdit, onOpen, notice, onAcknowledge })
           : 'Use your regular take-home pay, everyday expenses and monthly debt payments. Choose a row to add or update an amount.'}</p>
         <div className="divide-y divide-chrome-border rounded-2xl border border-chrome-border bg-chrome-panel px-4">
           {rows.map(([step, label, amount]) => (
-            <button key={step} type="button" className="flex min-h-14 w-full items-center gap-2 py-3 text-left text-sm hover:text-plan-action"
+            <button key={label} type="button" className="flex min-h-14 w-full items-center gap-2 py-3 text-left text-sm hover:text-plan-action"
               onClick={() => onEdit('budget', step)}>
               <span className="flex-1">{label}</span>
               <span className="font-semibold text-plan-action tabular-nums">{amount || 'Add details'}</span>
@@ -67,7 +78,7 @@ function BudgetReview({ flow, snapshot, onEdit, onOpen, notice, onAcknowledge })
           ))}
         </div>
         <button type="button" className="guide-link" onClick={() => onEdit('budget', 'Work and age')}>New job? Update work and pay <ChevronRight className="size-4" aria-hidden="true" /></button>
-        {snapshot && (flow.deductions > 0 || flow.iraMonthly > 0) && <details className="text-sm text-plan-action">
+        {(flow.deductions > 0 || flow.iraMonthly > 0) && <details className="text-sm text-plan-action">
           <summary className="cursor-pointer font-semibold">Edit deductions already counted</summary>
           {flow.deductions > 0 && <button type="button" className="guide-link block" onClick={() => onEdit('retirement', '401(k) details')}>
             In take-home pay · 401(k) {money(flow.deductions)}
@@ -108,21 +119,23 @@ function budgetStep(missing, pattern) {
   }
 }
 
-export default function CashFlowPlan({ data, flow, view, onOpen, onEdit, onUpdate, notice, onAcknowledge, onExisting }) {
+export default function CashFlowPlan({ data, flow, view, onOpen, onEdit, onUpdate, notice, onAcknowledge, onExisting, showBudget, onCloseBudget }) {
   const snapshot = view === 'answers'
   const pattern = getBudgetMilestone(flow, data.budgetPattern)
   const missing = flow.status === 'unknown' || !flow.hasDebtInfo
   if (!view) {
+    const budget = monthlyBudget(flow)
     return <div className="plan-type @container mx-auto mt-4 mb-10 max-w-[51rem] text-canvas-heading sm:mt-8">
       <CurrentStepHero eyebrow="Your next step" {...budgetStep(missing, pattern)}
         action={missing ? 'Complete my snapshot' : pattern ? 'View my action plan' : 'Answer one question'}
         onStart={() => onOpen(missing ? 'answers' : 'actions')} />
-      <FinancialOverview budget={monthlyBudget(flow)} typical={pattern?.value === 'typical'}
+      <FinancialOverview budget={budget} typical={pattern?.value === 'typical'}
         notice={notice} onOpen={onOpen} />
+      {showBudget && <SectionDetails id="budget" metrics={{ budget }} {...{ flow, notice, onAcknowledge, onEdit }} onClose={onCloseBudget} />}
     </div>
   }
-  if (snapshot || view === 'budget') {
-    return <BudgetReview {...{ flow, snapshot, onEdit, onOpen, notice, onAcknowledge }} />
+  if (snapshot) {
+    return <BudgetReview {...{ flow, onEdit, onOpen, notice, onAcknowledge }} />
   }
   if (missing) {
     return <section className="plan-type action-plan mx-auto max-w-[48rem] space-y-4">
@@ -148,8 +161,9 @@ export default function CashFlowPlan({ data, flow, view, onOpen, onEdit, onUpdat
     <section aria-labelledby="budget-plan">
       <p className="mb-3 text-sm font-semibold text-plan-action">Your action plan</p>
       <h1 id="budget-plan" className="font-display text-3xl font-normal text-balance text-canvas-heading sm:text-4xl">{pattern.title}</h1>
+      {flow.leave && <p className="mt-3 text-canvas-muted">{reserveSummary(flow)}</p>}
       <p className="mt-3 text-canvas-muted">{pattern.value === 'typical'
-        ? flow.availableCents < 0 ? 'You said most months look like this. Your regular costs exceed your take-home pay by ' + formatCents(-flow.availableCents) + '.' : 'Your regular costs use all your take-home pay most months.'
+        ? flow.leave ? 'Review your time off estimate and monthly expenses to see what can change.' : flow.availableCents < 0 ? 'You said most months look like this. Your regular costs exceed your take-home pay by ' + formatCents(-flow.availableCents) + '.' : 'Your regular costs use all your take-home pay most months.'
         : pattern.value === 'one-time' ? 'You mentioned an unusually large expense. Check how much of it will still affect next month’s bills.'
           : 'You’re unsure whether this month was typical. A look at last month’s purchases can help.'}</p>
       <ol className="mt-5 space-y-4">

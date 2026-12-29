@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { calendarMonth, getGoalTimeline, goalMonths, isGoalMonth, suggestedGoalMonth } from '@/utils/accountSetup'
 import { GOAL_APPROACHES, getGoalAccountChoice, goalPace } from '@/utils/goalAccount'
 import GoalPaceSummary from '@/components/GoalPaceSummary'
+import MonthPicker from '@/components/ui/MonthPicker'
 import SavingsAmount from '@/components/ui/SavingsAmount'
 import { formatCents, parseBalanceCents } from '@/utils/paycheckPlan'
 import OptionGrid from '@/components/ui/OptionGrid'
@@ -19,7 +20,6 @@ const commonGoals = [
 
 function growthGuidance(months, nearTerm) {
   if (nearTerm) return 'With less than 3 years to go, consider savings or a money market fund. A market drop could leave you short when you need the money.'
-  if (months == null) return 'Could you wait a few years if the market fell? If so, investing may fit. If you might need the money soon, consider savings.'
   if (months <= 60) return 'With 3 to 5 years to go, consider savings if your date is fixed. Investing carries more risk if you can’t wait for a recovery.'
   return 'With more than 5 years to go, investing gives your money more time to grow. Consider savings if you can’t risk a drop in value.'
 }
@@ -32,9 +32,9 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep }) => {
   const [customName, setCustomName] = useState(custom ? current.name : '')
   const today = calendarMonth()
   const initialMonth = suggestedGoalMonth(current, today)
-  const legacy = current?.timeframe && !isGoalMonth(current.timeframe) && current.timeframe !== 'none'
+  const legacy = initialMonth && !isGoalMonth(current?.timeframe)
   const [details, setDetails] = useState({
-    amount: String(current?.amount ?? ''), timeframe: current?.timeframe === 'none' ? 'none' : initialMonth,
+    amount: String(current?.amount ?? ''), timeframe: initialMonth,
     approach: current?.approach ?? (current ? journeyData.goalAccountSetup?.type : null) ?? null,
   })
   const goal = { ...details, name: selection === 'other' ? customName : selection }
@@ -43,63 +43,36 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep }) => {
   const [balance, setBalance] = useState(existingCents == null ? '' : String(existingCents / 100))
   const savedCents = parseBalanceCents(balance)
   const validBalance = balance === '' || savedCents != null
-  const [errors, setErrors] = useState({})
+  const [amountError, setAmountError] = useState('')
 
   const updateGoal = (field, value) => {
     setDetails({ ...details, [field]: value })
-
-    // Clear error for this field when user starts typing
-    if (errors[field]) {
-      setErrors({
-        ...errors,
-        [field]: null
-      })
-    }
+    if (field === 'amount') setAmountError('')
   }
 
-  const flexible = goal.timeframe === 'none'
-  const showApproach = flexible || isGoalMonth(goal.timeframe)
-
-  const validateGoal = () => {
-    const newErrors = {}
-    let hasErrors = false
-
-    if (goal.name.trim()) {
-      if (!(Number(goal.amount) > 0)) {
-        newErrors.amount = 'Enter an amount greater than zero'
-        hasErrors = true
-      }
-
-      if (!showApproach) {
-        newErrors.timeframe = 'Choose a month or select a flexible date.'
-        hasErrors = true
-      } else if (!flexible && goal.timeframe < today && goal.timeframe !== current?.timeframe) {
-        newErrors.timeframe = 'Choose this month or a future month.'
-        hasErrors = true
-      }
-    }
-
-    setErrors(newErrors)
-    return !hasErrors
-  }
+  const showApproach = isGoalMonth(goal.timeframe)
+  const canContinue = Boolean(validBalance && goal.name.trim() && showApproach && goal.approach)
 
   const handleNext = () => {
-    if (validateGoal() && validBalance) {
-      const [saved, ...others] = journeyData.investingGoals || []
-      const updated = {
-        ...saved, ...goal, savedCents, previousSavedCents, name: goal.name.trim(),
-        amount: String(saved?.amount) === goal.amount ? saved.amount : goal.amount,
-        balanceMonth: savedCents == null ? null : today,
-      }
-      const fields = { investingGoals: [updated, ...others] }
-      const setup = journeyData.goalAccountSetup
-      // Switching back to cash removes a planned move, never a confirmed account.
-      if (updated.approach === 'cash' && setup?.moveToFidelity != null && setup.status !== 'ready') {
-        fields.goalAccountSetup = getGoalAccountChoice(fields, { hasAccount: true, location: setup.location })
-      }
-      updateJourneyData(fields)
-      transitionTo(nextStep, 'forward')
+    if (!canContinue) return
+    if (!(Number(goal.amount) > 0)) {
+      setAmountError('Enter an amount greater than zero.')
+      return
     }
+    const [saved, ...others] = journeyData.investingGoals || []
+    const updated = {
+      ...saved, ...goal, savedCents, previousSavedCents, name: goal.name.trim(),
+      amount: String(saved?.amount) === goal.amount ? saved.amount : goal.amount,
+      balanceMonth: savedCents == null ? null : today,
+    }
+    const fields = { investingGoals: [updated, ...others] }
+    const setup = journeyData.goalAccountSetup
+    // Switching back to cash removes a planned move, never a confirmed account.
+    if (updated.approach === 'cash' && setup?.moveToFidelity != null && setup.status !== 'ready') {
+      fields.goalAccountSetup = getGoalAccountChoice(fields, { hasAccount: true, location: setup.location })
+    }
+    updateJourneyData(fields)
+    transitionTo(nextStep, 'forward')
   }
 
   const { monthlyTarget, nearTerm, remainingCents } = getGoalTimeline({ ...goal, savedCents })
@@ -108,7 +81,6 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep }) => {
   const previousTarget = plan?.goalTargetCents != null ? plan.goalTargetCents / 100 : getGoalTimeline(current).monthlyTarget
   const balanceMonth = savedCents === existingCents ? current?.balanceMonth : today
   const pace = current?.name === goal.name && goalPace({ ...goal, savedCents, previousSavedCents, balanceMonth }, plan?.allocations?.goal, journeyData.goalAccountSetup, today)
-  const canContinue = validBalance && goal.name.trim() && (!showApproach || goal.approach)
 
   return (
     <StepContainer preview={{ investingGoals: [{ ...goal, savedCents }] }}
@@ -153,37 +125,24 @@ const GoalSelection = ({ journeyData, updateJourneyData, nextStep }) => {
               value={goal.amount}
               onChange={(event) => updateGoal('amount', event.target.value.replace(/[^0-9]/g, ''))}
               placeholder="e.g. 25000"
-              aria-invalid={Boolean(errors.amount)}
-              aria-describedby={errors.amount ? 'savings-goal-amount-error' : undefined}
-              className={`${fieldStyle} ${errors.amount ? 'border-rust-600' : 'border-primary-300'}`}
+              aria-invalid={Boolean(amountError)}
+              aria-describedby={amountError ? 'savings-goal-amount-error' : undefined}
+              className={`${fieldStyle} ${amountError ? 'border-rust-600' : 'border-primary-300'}`}
             />
-            {errors.amount && <p id="savings-goal-amount-error" className="mt-1 text-sm text-rust-700" role="alert">{errors.amount}</p>}
+            {amountError && <p id="savings-goal-amount-error" className="mt-1 text-sm text-rust-700" role="alert">{amountError}</p>}
           </div>
 
           <div className="min-w-0">
-            <label htmlFor="savings-goal-timeframe" className={labelStyle}>Target month</label>
-            <input
+            <label htmlFor="savings-goal-timeframe" id="savings-goal-timeframe-label" className={labelStyle}>Target month</label>
+            <MonthPicker
               id="savings-goal-timeframe"
-              type="month"
-              min={current?.timeframe && current.timeframe < today && isGoalMonth(current.timeframe) ? current.timeframe : today}
-              disabled={flexible}
-              value={flexible ? '' : goal.timeframe}
-              onChange={(event) => updateGoal('timeframe', event.target.value)}
-              placeholder="YYYY-MM"
-              aria-invalid={Boolean(errors.timeframe)}
-              aria-describedby="savings-goal-timeframe-hint"
-              className={`${fieldStyle} ${errors.timeframe ? 'border-rust-600' : 'border-primary-300'}`}
+              min={today}
+              value={goal.timeframe}
+              onChange={month => updateGoal('timeframe', month)}
+              hint={legacy && goal.timeframe === initialMonth
+                ? 'We estimated this month from your original timeline. Adjust it if needed.'
+                : 'An estimate is fine. You can change it later.'}
             />
-            <p id="savings-goal-timeframe-hint" className={`mt-1 text-sm ${errors.timeframe ? 'text-rust-700' : 'text-primary-600'}`} role={errors.timeframe ? 'alert' : undefined}>
-              {errors.timeframe || (flexible ? 'You can choose a target month later.'
-                : legacy ? 'Your old plan only recorded a duration. Confirm the month you need the money.'
-                  : 'Your date stays fixed when you update your balance.')}
-            </p>
-            <label className="mt-2 flex items-center gap-2 text-sm text-primary-900">
-              <input type="checkbox" checked={flexible}
-                onChange={event => updateGoal('timeframe', event.target.checked ? 'none' : initialMonth)} />
-              My date is flexible
-            </label>
           </div>
         </div>
         <SavingsAmount

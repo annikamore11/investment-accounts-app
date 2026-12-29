@@ -15,6 +15,7 @@ import FinancialScore, { DashboardMetrics } from './FinancialScore'
 import FinancialOverview, { CurrentStepHero } from './FinancialOverview'
 import { planAnalytics } from '@/utils/planAnalytics'
 import SectionDashboards from './SectionDashboards'
+import SectionDetails from './SectionDetails'
 import PlanFocusCard from './PlanFocusCard'
 import { PlanStatusLink } from './PlanStatus'
 import PlanCheckIn from './PlanCheckIn'
@@ -158,7 +159,7 @@ function SavingsOverview({ data, onOpenPlan, onEdit }) {
 
 const FlightPlanDashboard = ({
   isGuest, plan, journeyData, sectionStates, actionPlan, confirmedPlan, onAction, recent, incomeNotice,
-  report, milestoneSection, onMilestoneChange,
+  report, milestoneSection, onMilestoneChange, detailTopic, onCloseDetail, onAcknowledge,
   onEditPlan, onGoToTopic, sectionComplete, budgetReady, onSaveFocus, onOpenFocusAction, cashflow, retirementKnown,
 }) => {
   const budget = sectionStates?.find((section) => section.id === 'budget')
@@ -186,6 +187,10 @@ const FlightPlanDashboard = ({
   }
   const savings = useRef(null)
   const openSavings = () => savings.current.showModal()
+  const leaveSavings = (...args) => {
+    savings.current.close()
+    onGoToTopic(...args)
+  }
   const progress = getFinancialProgress(journeyData, plan, sectionStates, { cashflow, retirementKnown })
   const values = getDashboardValues(journeyData, cashflow, sectionStates.find(({ id }) => id === 'retirement'))
   const metrics = planAnalytics(journeyData, cashflow, confirmedPlan?.allocations, retirementKnown)
@@ -213,9 +218,10 @@ const FlightPlanDashboard = ({
           My savings <ChevronRight className="size-4" aria-hidden="true" />
         </button>
       </header>
-      <SectionDashboards data={journeyData} metrics={metrics} planned={!!confirmedPlan}
-        pace={pace} showGoalDetails={milestones[index]?.section !== 'investing'}
-        schedules={complete ? actionPlan.schedules : null} onOpen={onGoToTopic} />
+      <SectionDashboards data={journeyData} metrics={metrics} planned={!!confirmedPlan} onOpen={onGoToTopic} />
+      {detailTopic && <SectionDetails id={detailTopic} data={journeyData} flow={cashflow} metrics={metrics}
+        planned={!!confirmedPlan} pace={confirmedPlan ? pace : null} notice={incomeNotice}
+        onAcknowledge={onAcknowledge} onEdit={onEditPlan} onClose={onCloseDetail} />}
 
       {complete && <section aria-labelledby="life-changes" className="mt-8">
         <header className="mb-3 flex flex-wrap items-center justify-between gap-x-4">
@@ -244,26 +250,26 @@ const FlightPlanDashboard = ({
           data={journeyData} {...{ cashflow, retirementKnown }}
           recommendation={recommendation}
           onSave={fields => { onSaveFocus(fields); savings.current.close() }}
-          onOpen={onOpenFocusAction}
+          onOpen={action => { savings.current.close(); onOpenFocusAction(action) }}
         />}
 
         <PlanMore
           onReviewAll={() => onGoToTopic('answers')}
           showFidelityTransfers={hasFidelityEmergencyFund(journeyData)}
           isGuest={isGuest}
-          onGoToTopic={onGoToTopic}
+          onGoToTopic={leaveSavings}
           showPay={budget?.started}
           otherPriorities={showOtherPriorities ? (
             <>
               {alongside.length > 0 && <p className="mb-4 text-sm text-canvas-muted">As your budget allows, {alongside.join(' and ')}.</p>}
-              {nearTerm.length > 0 && <PriorityCards tiers={nearTerm} sectionComplete={sectionComplete} onGoToTopic={onGoToTopic} />}
+              {nearTerm.length > 0 && <PriorityCards tiers={nearTerm} sectionComplete={sectionComplete} onGoToTopic={leaveSavings} />}
               {ongoing.length > 0 && (
                 <div className={nearTerm.length > 0 ? 'mt-5' : undefined}>
                   <h3 className="font-semibold text-canvas-heading">Build over time</h3>
                   <p className="mb-3 mt-1 text-sm text-canvas-muted">
                     Grow your emergency fund toward 3–6 months of expenses while you work on other goals.
                   </p>
-                  <PriorityCards tiers={ongoing} sectionComplete={sectionComplete} onGoToTopic={onGoToTopic} />
+                  <PriorityCards tiers={ongoing} sectionComplete={sectionComplete} onGoToTopic={leaveSavings} />
                 </div>
               )}
             </>

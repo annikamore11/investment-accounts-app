@@ -48,7 +48,7 @@ export default function PlanStatus({ report, data, cashflow, onUpdate, onExit })
     onExit()
   }
   return <form onSubmit={submit} className="plan-type action-plan mx-auto max-w-[42rem] space-y-5 pb-10">
-    <button type="button" className="guide-link" onClick={onExit}><ArrowLeft className="size-4" /> Back to dashboard</button>
+    <button type="button" className="guide-link" onClick={onExit}><ArrowLeft className="size-4" /> Back to Home</button>
     <header>
       <p className="mb-3 text-sm font-semibold text-plan-action">Paycheck plan check-in</p>
       <h1 className="font-display text-3xl text-balance text-canvas-heading sm:text-4xl">Have you started following your paycheck plan?</h1>

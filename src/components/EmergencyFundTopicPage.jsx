@@ -4,11 +4,9 @@ import { ArrowLeftRight, ArrowRight, Landmark, PiggyBank } from 'lucide-react'
 import TopicPageShell, { formatDollars } from './TopicPageShell'
 import { FidelitySetupPanel } from './FidelitySetup'
 import { FactList, FactRow, Meter, Panel } from './TopicPanels'
-import { getSectionPlan } from '@/utils/sectionPlan'
-import { needsEmergencyAccount } from '@/utils/accountSetup'
 import { emergencyFundNeedsFidelityMove } from '@/utils/flightPlan'
 import FidelityTransfers from './journey/sections/EmergencyFund/FidelityTransfers'
-import { emergencyAccount, emergencyAccountLabel, hasFidelityEmergencyFund, offerFidelityMove } from './journey/sections/EmergencyFund/accountTypes'
+import { emergencyAccount, emergencyAccountLabel, hasFidelityEmergencyFund } from './journey/sections/EmergencyFund/accountTypes'
 
 // The flightPlan.js tiers that belong to this topic — same tier data the
 // main dashboard uses, just filtered down to the ones relevant here.
@@ -25,7 +23,7 @@ const FundPanel = ({ percent, saved, goal, toGo }) => (
   </Panel>
 )
 
-const EmergencyFundTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionState, onStartSetup, onRedoSetup, onReviewStep, viewId, onChangeView, fundingNotice, onOpenGlossary, cashflow, retirementKnown, onOpenPaycheckPlan, onOpenHome }) => {
+const EmergencyFundTopicPage = ({ journeyData, onUpdate, onOpenGuide, sectionState, onReviewStep, viewId, onChangeView, onOpenGlossary, onOpenHome }) => {
   const goal = Number(journeyData.emergencyFundGoal) || 0
   const current = Number(journeyData.emergencyFundCurrentAmount) || 0
   const hasAccount = journeyData.hasEmergencyFund === true
@@ -33,15 +31,9 @@ const EmergencyFundTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sect
   const provider = hasAccount ? journeyData.existingEmergencyFundInstitution : null
   const atFidelity = hasFidelityEmergencyFund(journeyData)
   const needsMove = emergencyFundNeedsFidelityMove(journeyData)
-  const tiers = plan.tiers.filter((tier) => TOPIC_TIER_IDS.includes(tier.id))
   const hasBalance = journeyData.emergencyFundCurrentAmount != null && journeyData.emergencyFundCurrentAmount !== ''
   const toGo = hasBalance && goal > 0 ? Math.max(0, goal - current) : null
   const percent = toGo != null ? Math.min(100, Math.max(0, Math.floor((current / goal) * 100))) : null
-  const metrics = [
-    { label: 'Available for emergencies', value: hasBalance ? formatDollars(current) : null },
-    { label: 'Emergency fund goal', value: goal > 0 ? formatDollars(goal) : null },
-    { label: 'Still to save', value: toGo != null ? formatDollars(toGo) : null, caption: toGo === 0 ? 'Goal reached' : 'To reach your savings goal' },
-  ]
 
   const needsAccount = journeyData.hasEmergencyFund === false
   const views = [
@@ -100,46 +92,8 @@ const EmergencyFundTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sect
       content: <FidelityTransfers />,
     })
   }
-  let nextStep = null
-  if (needsEmergencyAccount(journeyData) || needsMove) {
-    nextStep = {
-      label: needsMove ? 'Move your emergency savings to Fidelity' : 'Set up your emergency fund account',
-      view: 'account', accountSetup: true,
-    }
-  } else if (!atFidelity && journeyData.moveToFidelity == null && (offerFidelityMove(type) || type === 'bank')) {
-    // Older plans recorded the bank account without asking about a move.
-    const index = sectionState.steps.findIndex(({ name }) => name === 'What you have now')
-    if (index >= 0) {
-      nextStep = {
-        label: 'Could your emergency savings earn more?',
-        description: 'Compare your bank account with Fidelity and decide where to keep your money.',
-        onClick: () => onReviewStep(index),
-      }
-    }
-  }
-
-  return (
-    <TopicPageShell
-      onOpenGlossary={onOpenGlossary}
-      title="Emergency Fund"
-      metrics={metrics}
-      tiers={tiers}
-      journeyData={journeyData}
-      onUpdate={onUpdate}
-      onOpenGuide={onOpenGuide}
-      sectionState={sectionState}
-      onStartSetup={onStartSetup}
-      onRedoSetup={onRedoSetup}
-      onReviewStep={onReviewStep}
-      views={views}
-      viewId={viewId}
-      onChangeView={onChangeView}
-      fundingNotice={fundingNotice}
-      nextStep={nextStep}
-      sectionPlan={getSectionPlan('emergencyFund', { journeyData, cashflow, retirementKnown })}
-      onOpenPaycheckPlan={onOpenPaycheckPlan}
-    />
-  )
+  return <TopicPageShell title="Emergency Fund"
+    {...{ sectionState, onReviewStep, views, viewId, onChangeView, onOpenGlossary }} />
 }
 
 export default EmergencyFundTopicPage

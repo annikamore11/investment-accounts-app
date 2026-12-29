@@ -25,6 +25,15 @@ test('a fixed month uses the remaining time at each check-in, across year bounda
   assert.equal(goalProjection(home, 20000, later).gap, 30000)
 })
 
+test('an undated goal needs a month before it has a savings pace', () => {
+  for (const timeframe of [undefined, '', 'none']) {
+    const goal = { ...home, timeframe }
+    assert.equal(suggestedGoalMonth(goal, now), '')
+    assert.equal(getGoalTimeline(goal, now).monthlyTarget, null)
+    assert.equal(getGoalTimeline({ ...goal, timeframe: '2027-12' }, now).monthlyTarget, 1000)
+  }
+})
+
 test('a balance edit compares against the confirmed pace, keeping a custom contribution intact', () => {
   const original = { netMonthlyIncome: 4000, grossMonthlyIncome: 5000, monthlyExpenses: 2000,
     payFrequency: 'semimonthly', hasDebt: false, investingGoals: [{ ...home, savedCents: 2960000 }] }

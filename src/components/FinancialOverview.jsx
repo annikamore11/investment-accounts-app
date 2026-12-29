@@ -46,6 +46,7 @@ export default function FinancialOverview({ budget, planned, typical, report, ca
   const costs = [
     ['Regular expenses', living, '#489a79'],
     ['Debt minimums', debt, '#bf8753'],
+    ...(budget.leave ? [['Unpaid time off', budget.leave, '#9076af']] : []),
     ...(savings ? [[planned ? 'Planned savings' : 'Roth IRA from checking', savings, '#5789bf']] : []),
   ]
   const track = !incomplete && buffer >= 0 && takeHome > 0
@@ -64,7 +65,7 @@ export default function FinancialOverview({ budget, planned, typical, report, ca
       <div className="grid items-center gap-5 @xl:grid-cols-2 @xl:gap-10">
         <div className="min-w-0">
           <h3>
-            <button type="button" className="dashboard-link flex items-center gap-2 text-sm font-semibold text-canvas-heading after:absolute after:inset-0 hover:underline" onClick={() => onOpen('budget', notice ? 'pay' : undefined)}>
+            <button type="button" aria-haspopup="dialog" className="dashboard-link flex items-center gap-2 text-sm font-semibold text-canvas-heading after:absolute after:inset-0 hover:underline" onClick={() => onOpen('budget', notice ? 'pay' : undefined)}>
               <Wallet size={17} aria-hidden="true" /> Budget &amp; Income <ArrowUpRight size={16} aria-hidden="true" />
             </button>
           </h3>
@@ -92,7 +93,7 @@ export default function FinancialOverview({ budget, planned, typical, report, ca
         <span>Current · {report.taxReported ? taxAmount(tax.current) : 'Not reported'}</span>
         <span>Planned · {taxAmount(tax.amount)}</span>
       </div>}
-      {notice && <button type="button" onClick={() => onOpen('budget', 'pay')} className="relative mt-5 flex w-full items-center justify-between rounded-lg bg-amber-100 px-4 py-3 text-sm font-semibold text-amber-950">
+      {notice && <button type="button" aria-haspopup="dialog" onClick={() => onOpen('budget', 'pay')} className="relative mt-5 flex w-full items-center justify-between rounded-lg bg-amber-100 px-4 py-3 text-sm font-semibold text-amber-950">
         Review budget changes <ChevronRight className="size-4" aria-hidden="true" />
       </button>}
     </article>

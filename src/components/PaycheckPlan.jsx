@@ -9,7 +9,7 @@ import {
 } from '@/utils/paycheckPlan'
 import { getFocusLabel, getGoalDepositAction, needsGoalFocus, priorityReason } from '@/utils/planFocus'
 import { rothLimits } from '@/utils/rothIra'
-import { goalPace } from '@/utils/goalAccount'
+import { goalMonthLabel, goalPace } from '@/utils/goalAccount'
 import GoalPaceSummary from './GoalPaceSummary'
 import { getGoalTimeline } from '@/utils/accountSetup'
 import { PeriodToggle, TakeHomeBreakdown } from './MoneyFlow'
@@ -23,8 +23,8 @@ function SplitPreview({ breakdown, valid, goalGap, shortfall, onEdit, editing, r
   const { rows, bufferCents } = breakdown
   const amounts = rows.filter(row => colors[row.id]).sort((a, b) => b.cents - a.cents)
   const available = amounts.reduce((sum, row) => sum + row.cents, bufferCents)
-  const deductions = rows.filter(row => ['roth', 'tax'].includes(row.id) && row.cents > 0)
-    .map(row => formatCents(row.cents) + ' for ' + (row.id === 'tax' ? 'taxes' : 'your Roth IRA'))
+  const deductions = rows.filter(row => ['roth', 'tax', 'leave'].includes(row.id) && row.cents > 0)
+    .map(row => formatCents(row.cents) + ' for ' + ({ tax: 'taxes', roth: 'your Roth IRA', leave: 'unpaid time off' })[row.id])
   const split = [...amounts, { id: 'checking', label: shortfall ? 'Over budget' : 'Extra checking buffer', cents: bufferCents }]
   return (
     <section className="overflow-hidden rounded-[18px] border border-chrome-border bg-chrome-panel">
@@ -206,6 +206,11 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
       <SplitPreview {...{ breakdown, shortfall, editing, reason, perPaycheck, goalGap }} valid={validAmounts} canToggle={canShowPaychecks}
         onToggle={setPerPaycheck} onEdit={() => setEditing(!editing)}
         title={editing ? 'Adjust your split' : confirmed ? 'Confirmed split' : suggested ? 'Suggested split' : 'Your split'} />
+      {cashflow.leave && <p className="px-1 text-sm leading-relaxed text-canvas-muted">
+        <strong className="text-canvas-heading">Unpaid time off</strong>
+        {' '}· Keep {formatCents(cashflow.leave.monthlyCents)} a month in checking to cover about {formatCents(cashflow.leave.targetCents)} in missed pay.
+        {cashflow.leave.by && ' Stop setting it aside in ' + goalMonthLabel(cashflow.leave.by) + '.'}
+      </p>}
       {!editing && showRothWarning && <RothLimitNote data={journeyData} amountCents={allocations.roth * 12} recurring />}
       {!editing && !valid && !shortfall && <p role="alert" className="text-plan-warning">Adjust the amounts and paycheck timing before confirming.</p>}
 

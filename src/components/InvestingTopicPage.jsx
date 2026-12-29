@@ -10,18 +10,13 @@ import InvestingApproach from './InvestingApproach'
 import { getFocusLabel, getGoalDepositAction } from '@/utils/planFocus'
 import InvestingRecommendations from './InvestingRecommendations'
 import { FidelitySetupPanel } from './FidelitySetup'
-import { getSectionPlan } from '@/utils/sectionPlan'
-import { getGoalAccountType, getGoalSetupAction, getGoalTimeline } from '@/utils/accountSetup'
+import { getGoalAccountType, getGoalTimeline } from '@/utils/accountSetup'
 import { asksAboutGoalInvestments, FIDELITY_TRANSFER_URL, GOAL_APPROACHES, GOAL_LOCATIONS, goalTargetSummary, goalTimeLabel, nextInvestmentPreference } from '@/utils/goalAccount'
 
 // The flightPlan.js tier that belongs to this topic — same tier data the
 // main dashboard uses, just filtered down to the one relevant here.
 const TOPIC_TIER_IDS = ['invest-beyond-retirement']
 
-const METHODS = {
-  managed: 'Managed',
-  'self-directed': 'Self-directed',
-}
 
 const GoalPanel = ({ goal, accountType, target, timeline }) => {
   const { monthlyTarget, savedCents, remainingCents } = getGoalTimeline(goal)
@@ -54,10 +49,10 @@ const GoalPanel = ({ goal, accountType, target, timeline }) => {
   )
 }
 
-const InvestingTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionState, onStartSetup, onRedoSetup, onReviewStep, viewId, onChangeView, fundingNotice, onOpenGlossary, onOpenPaycheckPlan, cashflow, retirementKnown, onOpenHome, onOpenAutomation }) => {
+const InvestingTopicPage = ({ journeyData, onUpdate, onOpenGuide, sectionState, onReviewStep, viewId, onChangeView, onOpenGlossary, onOpenPaycheckPlan, cashflow, retirementKnown, onOpenHome, onOpenAutomation }) => {
   const method = journeyData.investmentMethod
   const goal = journeyData.investingGoals?.[0]
-  const { monthlyTarget, savedCents } = getGoalTimeline(goal)
+  const { monthlyTarget } = getGoalTimeline(goal)
   const savedAccount = journeyData.goalAccountSetup
   const accountType = getGoalAccountType(goal, savedAccount)
   const ready = savedAccount?.status === 'ready'
@@ -66,7 +61,6 @@ const InvestingTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionS
   const location = GOAL_LOCATIONS.find(({ value }) => value === savedAccount?.location)?.label
   const pending = savedAccount?.status === 'pending'
   const deferred = savedAccount?.status === 'later' && !stayingAtBank
-  const setupAction = sectionState.done && pending ? getGoalSetupAction(journeyData) : null
   const target = Number(goal?.amount)
   const timeline = goalTimeLabel(goal)
   const canLog = asksAboutGoalInvestments(journeyData)
@@ -82,29 +76,12 @@ const InvestingTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionS
       : 'Choose an amount that fits your budget to see your monthly investment guide.',
     onClick: onOpenPaycheckPlan,
   }
-  const goalStep = deposit ? {
-    label: deposit.action, description: deposit.title, view: deposit.view, hideShortcut: true,
-  } : planningStep
   const reviewInvestments = () => onReviewStep(sectionState.steps.findIndex(step => step.name === 'Goal investments'))
   const finishDeposit = () => {
     onUpdate(investmentReviewFields(journeyData, 'goal'))
     onOpenAutomation()
   }
   const preferencesReady = !nextInvestmentPreference(journeyData)
-  const metrics = !goal?.name ? [
-    { label: 'Risk tolerance', value: journeyData.riskTolerance ? `${journeyData.riskTolerance}/10` : null },
-    { label: 'Investing approach', value: METHODS[method] },
-    { label: 'Savings goal', caption: 'Optional' },
-  ] : [
-    {
-      label: 'Monthly savings needed',
-      value: monthlyTarget != null ? formatDollars(monthlyTarget) : null,
-      caption: monthlyTarget === 0 ? 'Target reached' : goalTargetSummary(goal).explanation,
-    },
-    { label: 'Savings target', value: target > 0 ? formatDollars(target) : null, caption: goal.savedCents == null ? goal.name : `${goal.name} · ${formatCents(savedCents)} saved` },
-    { label: 'Goal timeline', value: timeline },
-  ]
-  const tiers = accountType === 'cash' ? [] : plan.tiers.filter((tier) => TOPIC_TIER_IDS.includes(tier.id))
   const views = [
     {
       id: 'approach', icon: Compass,
@@ -169,30 +146,8 @@ const InvestingTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionS
     })
   }
 
-  return (
-    <TopicPageShell
-      onOpenGlossary={onOpenGlossary}
-      title="Investing"
-      metrics={metrics}
-      tiers={tiers}
-      journeyData={journeyData}
-      onUpdate={onUpdate}
-      onOpenGuide={onOpenGuide}
-      sectionState={sectionState}
-      onStartSetup={onStartSetup}
-      onRedoSetup={onRedoSetup}
-      onReviewStep={onReviewStep}
-      nextStep={setupAction
-        ? { label: setupAction.action, description: setupAction.reason, view: setupAction.view, accountSetup: true }
-        : logReady && sectionState.done ? goalStep : null}
-      views={views}
-      viewId={viewId}
-      onChangeView={onChangeView}
-      fundingNotice={fundingNotice}
-      sectionPlan={getSectionPlan('investing', { journeyData, cashflow, retirementKnown })}
-      onOpenPaycheckPlan={onOpenPaycheckPlan}
-    />
-  )
+  return <TopicPageShell title="Investing"
+    {...{ sectionState, onReviewStep, views, viewId, onChangeView, onOpenGlossary }} />
 }
 
 export default InvestingTopicPage

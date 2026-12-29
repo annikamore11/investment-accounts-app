@@ -8,7 +8,6 @@ import {
   formatRetirementRate,
   getCombinedSavingsRate,
   getContributionSummary,
-  getMatchBeforeRothSuggestion,
   getMonthlyDollarsForPercent,
   getPerPaycheckDollarsForPercent,
   getPlannedRetirementContributions,
@@ -26,13 +25,9 @@ import { FidelitySetupPanel } from './FidelitySetup'
 import AccountSetupWalkthrough, { completeRothSetup } from './AccountSetupWalkthrough'
 import Workplace401kWalkthrough from './Workplace401kWalkthrough'
 import { EmptyPanel, FactList, FactRow, Meter, Panel } from './TopicPanels'
-import { currentRothChoices, getRothInvestingAction, retirementProvider, rothInvestmentAnswer, rothChoiceFields } from '@/utils/retirementInvestments'
-import { getSectionPlan } from '@/utils/sectionPlan'
-import { hasCompletedRothWalkthrough, hasRothIraAnswer, needsRetirementAccount, needsWorkplace401kSetup } from '@/utils/accountSetup'
+import { currentRothChoices, retirementProvider, rothInvestmentAnswer, rothChoiceFields } from '@/utils/retirementInvestments'
+import { hasCompletedRothWalkthrough } from '@/utils/accountSetup'
 
-// The flightPlan.js tiers that belong to this topic — same tier data the
-// main dashboard uses, just filtered down to the ones relevant here.
-const TOPIC_TIER_IDS = ['capture-401k-match', 'max-roth-ira', 'boost-retirement-to-15']
 
 const monthlyRoth = (data) => data.contributesToOtherRetirementAccount === true
   ? projectedRothCents(data, data.otherRetirementAccountPercent, data.rothIraPerPaycheckCents) / 1200
@@ -214,12 +209,9 @@ const AccountsPanel = ({ journeyData, planned, onOpenRoth }) => {
   )
 }
 
-const RetirementTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionState, onStartSetup, onRedoSetup, onReviewStep, viewId, onChangeView, fundingNotice, onOpenPaycheckPlan, onOpenGlossary, cashflow, retirementKnown, onOpenHome }) => {
+const RetirementTopicPage = ({ journeyData, onUpdate, onOpenGuide, sectionState, onReviewStep, viewId, onChangeView, onOpenPaycheckPlan, onOpenGlossary, cashflow, retirementKnown, onOpenHome }) => {
   const selfEmployed = journeyData.employment === 'self-employed'
-  const tiers = plan.tiers.filter((tier) => TOPIC_TIER_IDS.includes(tier.id)
-    && (tier.id !== 'max-roth-ira' || journeyData.hasEmployer401k !== true || journeyData.contributesToOtherRetirementAccount === true))
-  const { user, matchKnown: formulaKnown } = getContributionSummary(journeyData)
-  const { combinedTotal } = getCombinedSavingsRate(journeyData)
+  const { matchKnown: formulaKnown } = getContributionSummary(journeyData)
   const recorded = (value) => value != null && value !== ''
   const noWorkplacePlan = journeyData.hasEmployer401k === false
   const own401kKnown = noWorkplacePlan || recorded(journeyData.userContribution)
@@ -238,21 +230,6 @@ const RetirementTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, section
     completeRothSetup(journeyData, onUpdate, ...answers)
     onOpenHome()
   }
-  const metrics = [
-    {
-      label: 'Retirement savings rate',
-      value: fullRateKnown ? formatRetirementRate(combinedTotal) : null,
-      caption: `Of regular gross pay${noWorkplacePlan ? '' : ', including any employer match'}. The benchmark is ${RETIREMENT_GOAL_PERCENT}%.`,
-    },
-    {
-      label: 'Your monthly contributions',
-      value: own401kKnown && iraKnown && getGrossMonthlyIncome(journeyData) > 0
-        ? money(getMonthlyDollarsForPercent(journeyData, user) + monthlyRoth(journeyData))
-        : null,
-      caption: noWorkplacePlan ? 'Your regular Roth IRA contributions' : 'Your own money, across your 401(k) and Roth IRA',
-    },
-    { label: 'Already saved', value: balanceCents == null ? null : formatCents(balanceCents), caption: 'Savings and investments for retirement' },
-  ]
   // One view, not two. "Contributions and balance" and "View my retirement
   // accounts" each showed the same contribution percentages, so whichever
   // you opened you were told the same thing twice in two different voices.
@@ -354,53 +331,8 @@ const RetirementTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, section
       content: <SelfEmployedRetirementGuide onOpenPaycheckPlan={onOpenPaycheckPlan} />,
     })
   }
-  const matchSuggestion = getMatchBeforeRothSuggestion(journeyData)
-  const invest = sectionState.done && getRothInvestingAction(journeyData)
-  const nextStep = invest ? {
-    label: invest.action,
-    description: invest.reason,
-    view: invest.view,
-    hideShortcut: true,
-    accountSetup: true,
-  } : matchSuggestion ? {
-    label: 'Review your retirement suggestions',
-    description: 'See how to get the full employer match and where your Roth IRA fits.',
-    view: 'workplace-401k',
-    accountSetup: true,
-  } : needsWorkplace401kSetup(journeyData) && hasRothIraAnswer(journeyData) ? {
-    label: 'Open the 401(k) walkthrough',
-    description: 'Learn how the workplace plan works and what to ask HR before enrolling.',
-    view: 'workplace-401k',
-    accountSetup: true,
-  } : needsRetirementAccount(journeyData) ? {
-    label: 'Open the retirement walkthrough',
-    description: 'Learn how to open a Roth IRA, decide what to start with, and choose investments.',
-    view: 'account-setup',
-    accountSetup: true,
-  } : null
-
-  return (
-    <TopicPageShell
-      onOpenGlossary={onOpenGlossary}
-      title="Retirement"
-      metrics={metrics}
-      tiers={tiers}
-      journeyData={journeyData}
-      onUpdate={onUpdate}
-      onOpenGuide={onOpenGuide}
-      sectionState={sectionState}
-      onStartSetup={onStartSetup}
-      onRedoSetup={onRedoSetup}
-      onReviewStep={onReviewStep}
-      views={views}
-      viewId={viewId}
-      onChangeView={onChangeView}
-      nextStep={nextStep}
-      fundingNotice={fundingNotice}
-      sectionPlan={getSectionPlan('retirement', { journeyData, cashflow, retirementKnown })}
-      onOpenPaycheckPlan={onOpenPaycheckPlan}
-    />
-  )
+  return <TopicPageShell title="Retirement"
+    {...{ sectionState, onReviewStep, views, viewId, onChangeView, onOpenGlossary }} />
 }
 
 export default RetirementTopicPage

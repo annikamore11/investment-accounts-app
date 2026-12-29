@@ -14,7 +14,10 @@ test('both menus share the snapshot, action plan and resources, with topic links
   assert.match(sidebar, /const MOBILE_NAV_ITEMS = \[[^\]]*\.\.\.SECTIONS/)
   assert.match(sidebar, /SECTIONS\.map\(/)
   const dashboard = readFileSync('src/components/FlightPlanDashboard.jsx', 'utf8')
-  assert.match(dashboard, /<SectionDashboards [^>]*schedules=\{complete \? actionPlan.schedules : null\}/)
+  assert.match(dashboard, /<SectionDetails id=\{detailTopic\}/)
+  assert.doesNotMatch(dashboard, /<SectionDashboards [^>]*schedules=/)
+  assert.doesNotMatch(home, /<AutomationPage/)
+  assert.match(home, /handleGoToTopic\('actions', 'automation'\)/)
   assert.match(home, /activeTopic === 'resources'/)
 })
 

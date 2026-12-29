@@ -7,7 +7,6 @@ import AccountSetupQuestion from '@/components/ui/AccountSetupQuestion'
 import OptionGrid from '@/components/ui/OptionGrid'
 import StepNavigation from '@/components/ui/StepNavigation'
 import useStepTransition from '@/hooks/useStepTransition'
-import SavingsComparison from '@/components/SavingsComparison'
 import EmergencyBalance from './EmergencyBalance'
 import { EMERGENCY_ACCOUNTS, emergencyAccount, emergencyAccountFields, offerFidelityMove } from './accountTypes'
 
@@ -112,8 +111,6 @@ const EmergencyFundAmount = ({ journeyData, updateJourneyData, nextStep, prevSte
       {showChoice && (
         <FidelityChoice account={selectedAccount} choice={moveToFidelity} onChange={setMoveToFidelity} />
       )}
-
-      {hasEmergencyFund !== null && <SavingsComparison onboarding />}
 
       <StepNavigation
         onBack={prevStep}

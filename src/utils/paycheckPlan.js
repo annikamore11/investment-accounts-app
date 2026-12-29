@@ -42,7 +42,8 @@ export function getPaycheckPlanBasis(data, cashflow) {
     data.payFrequency, data.planFocus?.kind, data.planFocus?.backup, data.planFocus?.retirementAge,
     data.emergencyFundGoal, goal?.name, goal?.amount, goal?.timeframe,
     // Keep confirmed plans from before balance tracking valid at $0.
-    ...(goal?.savedCents > 0 ? [goal.savedCents] : []),
+    ...(goal?.savedCents > 0 || cashflow.leave ? [goal?.savedCents ?? 0] : []),
+    ...(cashflow.leave ? [cashflow.leave.monthlyCents, cashflow.leave.by] : []),
   ])
 }
 
@@ -57,7 +58,7 @@ export function getGoalPlanChange(data, today) {
   } catch {
     return null
   }
-  if (!Array.isArray(basis) || ![14, 15].includes(basis.length)) return null
+  if (!Array.isArray(basis) || ![14, 15, 17].includes(basis.length)) return null
   const [name, amount, timeframe, savedCents = 0] = basis.slice(11)
   if (name === goal.name && amount === goal.amount && timeframe === goal.timeframe && savedCents === (goal.savedCents ?? 0)) return null
 
@@ -220,6 +221,7 @@ export function getTakeHomeBreakdown(cashflow, allocations, goalName, periods = 
     ...(cashflow.taxesWithheld === false ? [{ id: 'tax', label: 'Tax set-aside', cents: amounts.tax }] : []),
     { id: 'living', label: 'Living expenses', cents: Math.round(cashflow.expenses * 100) },
     { id: 'debt', label: 'Minimum debt payments', cents: Math.round(cashflow.debtMinPayments * 100) },
+    ...(cashflow.leave ? [{ id: 'leave', label: 'Unpaid time off reserve', cents: cashflow.leave.monthlyCents }] : []),
     { id: 'roth', label: 'Roth IRA', cents: amounts.roth },
     ...EXTRA_PAYCHECK_BUCKETS.map(({ id, label }) => ({
       id,

@@ -14,6 +14,7 @@ function figures(id, step, data, flow, score, retirementKnown) {
   const saved = Number(data.emergencyFundCurrentAmount) || 0
   const cash = flow.status === 'unknown' ? '—' : formatCents(Math.abs(flow.availableCents))
   const budget = [['Monthly spending', money(data.monthlyExpenses)], ['Debt minimums', data.hasDebt == null ? '—' : money(getDebtMinPayments(data))]]
+  const leave = flow.leave ? [['Unpaid time off', formatCents(flow.leave.monthlyCents)]] : []
   const remaining = flow.status === 'shortfall' ? 'Monthly shortfall' : 'Available each month'
   if (step === 'Work and age') {
     return ['Your starting point', 'Your budget', [
@@ -32,13 +33,14 @@ function figures(id, step, data, flow, score, retirementKnown) {
       [pay.estimatedSide === 'gross' ? 'Est. gross pay' : 'Gross pay', entered ? money(pay.gross) : '—'],
       [pay.taxesWithheld ? 'Tax & payroll deductions' : 'Tax set-aside', entered ? money(pay.gross - pay.net) : '—'],
       ['Monthly expenses', money(expenses)],
-      ['After expenses', entered ? money(pay.net - expenses) : '—'],
+      ...(pay.leave ? [['Unpaid time off', formatCents(pay.leave.monthlyCents)]] : []),
+      [pay.leave ? 'After expenses and reserve' : 'After expenses', entered ? money(pay.leftover) : '—'],
     ], 'We compare regular pay with recurring expenses. Bonuses and commissions are separate.', pay.bonus]
   }
   if (id === 'budget') {
     return ['Starting financial score', score.score + ' / 100', [
       ['Milestones reached', score.reached + ' of ' + score.checkpoints.length],
-      ['Monthly take-home', flow.hasIncome ? money(flow.net) : '—'], ...budget,
+      ['Monthly take-home', flow.hasIncome ? money(flow.net) : '—'], ...budget, ...leave,
     ], 'Your score reflects the milestones you’ve reached so far. It updates as you fill in your plan.']
   }
   if (id === 'emergencyFund') {
@@ -77,8 +79,8 @@ function figures(id, step, data, flow, score, retirementKnown) {
       [['Goal', goal.name], ['Already saved', formatCents(timeline.savedCents)], ['Left to save', timeline.remainingCents == null ? '—' : formatCents(timeline.remainingCents)], [remaining, cash]],
       null, null, explanation]
   }
-  return [remaining, cash, [['Monthly take-home', flow.hasIncome ? money(flow.net) : '—'], ...budget, ['Roth IRA', money(flow.iraMonthly)]],
-    flow.status === 'unknown' ? 'We need your pay and spending to calculate what’s available.' : 'This is what’s left after regular spending, debt minimums and current Roth IRA contributions.']
+  return [remaining, cash, [['Monthly take-home', flow.hasIncome ? money(flow.net) : '—'], ...budget, ...leave, ['Roth IRA', money(flow.iraMonthly)]],
+    flow.status === 'unknown' ? 'We need your pay and spending to calculate what’s available.' : 'This is what’s left after regular spending, debt payments, current Roth IRA contributions' + (flow.leave ? ' and your time off reserve.' : '.')]
 }
 
 export function MonthlyBudgetSummary({ flow }) {
@@ -90,12 +92,14 @@ export function MonthlyBudgetSummary({ flow }) {
     ['Regular expenses', flow.hasSpending ? money(-flow.expenses || 0) : '—'],
     ['Debt minimums', flow.hasDebtInfo ? money(-flow.debtMinPayments || 0) : '—'],
   ]
+  if (flow.leave) rows.push(['Unpaid time off', formatCents(-flow.leave.monthlyCents)])
   if (flow.iraMonthly > 0) rows.push(['Roth IRA from checking', money(-flow.iraMonthly)])
   return <aside className="guide-numbers" aria-label={title}>
     <p>{title}</p>
     <div className="guide-figure">{known ? formatCents(Math.abs(flow.availableCents)) : 'Incomplete'}</div>
     <dl>{rows.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>)}</dl>
     <p>{!known ? 'Add the missing amounts to see how much your regular pay covers.'
+      : flow.leave ? 'This includes your planned reserve for unpaid time off. Update your pay to change it.'
       : gap ? 'This is how much more goes out than comes in each month.'
         : 'Your regular costs use all of your take-home pay.'}</p>
   </aside>

@@ -1,3 +1,4 @@
+import { calendarMonth, goalMonths, isGoalMonth } from '@/utils/accountSetup'
 import { estimateBonusTax, estimateGrossMonthly, estimateNetMonthly } from '@/utils/taxEstimate'
 
 // Shared by BudgetDashboard.jsx and the Income step's leftover preview so
@@ -205,6 +206,7 @@ export function getRothRate(data) {
 // where employment had changed but the income answers it invalidated had
 // not. The caller merges this into the single write for the whole answer.
 export const clearedIncomeFields = () => ({
+  unpaidLeave: null,
   hasBonusIncome: null,
   annualBonusAmount: '',
   incomeEntryMode: '',
@@ -253,8 +255,38 @@ export function getBonusFigures(data) {
 export const getTotalExpenses = (journeyData) =>
   (Number(journeyData.monthlyExpenses) || 0) + getDebtMinPayments(journeyData)
 
-export const getLeftover = (journeyData) =>
-  getMonthlyIncome(journeyData) - getTotalExpenses(journeyData)
+// Budget the missing take-home as a separate reserve. Regular pay, payroll
+// deductions and the cost of a month of emergency coverage stay unchanged.
+export function canPlanUnpaidLeave(data) {
+  return data.employment === 'employed-company' && hasTaxesWithheld(data)
+    && ['monthly', 'semimonthly', 'weekly', 'biweekly'].includes(data.payFrequency)
+}
+
+export function getLeaveReserve(data, net, today = calendarMonth()) {
+  const leave = data.unpaidLeave
+  if (!canPlanUnpaidLeave(data) || !leave?.days || !(net > 0)) return null
+  const { days, workdays = 5, by, start } = leave
+  const annualDays = workdays * 52
+  if (!Number.isInteger(workdays) || workdays < 1 || workdays > 7
+    || !Number.isInteger(days) || days < 1 || days > annualDays) return null
+
+  // A dated break is a one-time plan. Keep its original pace on later
+  // visits rather than assuming a missed deposit and increasing the amount.
+  let months = 12
+  if (by) {
+    if (!isGoalMonth(by) || !isGoalMonth(start) || today >= by) return null
+    months = goalMonths({ timeframe: by }, start)
+    if (!months || months > 12) return null
+  }
+  const targetCents = Math.round(net * 1200 * days / annualDays)
+  if (!Number.isSafeInteger(targetCents) || targetCents <= 0) return null
+  return { days, targetCents, monthlyCents: Math.ceil(targetCents / months), by: by || null }
+}
+
+export const getLeftover = (journeyData) => {
+  const net = getMonthlyIncome(journeyData)
+  return net - getTotalExpenses(journeyData) - (getLeaveReserve(journeyData, net)?.monthlyCents ?? 0) / 100
+}
 
 // Retirement saving that comes out of take-home rather than out of payroll.
 // A Roth IRA is funded from an account the money has already landed in, so
@@ -289,7 +321,8 @@ export const getMoneyFlow = (journeyData) => {
   const iraMonthly = getRetirementFromTakeHome(journeyData)
   const bonus = getBonusFigures(journeyData)
   const bonusMonthly = bonus.net / 12
-  const leftover = figures.net - expenses - debtMinPayments
+  const leave = getLeaveReserve(journeyData, figures.net)
+  const leftover = figures.net - expenses - debtMinPayments - (leave?.monthlyCents ?? 0) / 100
   // Bonus and commission only enter the picture once regular pay alone
   // falls short of costs — never piled on top of a leftover that's
   // already positive, so a windfall can't make a surplus look bigger than
@@ -302,6 +335,7 @@ export const getMoneyFlow = (journeyData) => {
   const coveredByBonus = leftover < 0 && leftoverWithBonus >= 0
   return {
     ...figures,
+    leave,
     taxesWithheld: hasTaxesWithheld(journeyData),
     expenses,
     debtMinPayments,
@@ -328,7 +362,7 @@ export const getBudgetCashflow = (journeyData, budget) => {
   const hasSpending = !needsReview('Monthly spending') && journeyData.monthlyExpenses != null && journeyData.monthlyExpenses !== ''
   const hasDebtInfo = !needsReview('Debt') && (journeyData.hasDebt === false || (journeyData.hasDebt === true && journeyData.debts?.length > 0))
   const availableCents = Math.round(flow.net * 100) - Math.round(flow.expenses * 100)
-    - Math.round(flow.debtMinPayments * 100) - Math.round(flow.iraMonthly * 100)
+    - Math.round(flow.debtMinPayments * 100) - Math.round(flow.iraMonthly * 100) - (flow.leave?.monthlyCents ?? 0)
   const known = hasIncome && hasSpending && Number.isSafeInteger(availableCents)
   const status = !known ? 'unknown' : availableCents < 0 ? 'shortfall' : availableCents === 0 ? 'balanced' : 'surplus'
   return { ...flow, status, availableCents, hasIncome, hasSpending, hasDebtInfo }
@@ -348,9 +382,9 @@ export const getBudgetCashflow = (journeyData, budget) => {
 // and nobody needs telling about a change they just made. New payroll
 // deductions, when there are any, join the comparison here.
 export const getIncomeFiguresSnapshot = (journeyData) => {
-  const { net, gross, contributionPercent, isRoth, leftover, freeToInvest, iraPercent } =
+  const { net, gross, contributionPercent, isRoth, leftover, freeToInvest, iraPercent, leave } =
     getMoneyFlow(journeyData)
-  return { net, gross, leftover, freeToInvest, contributionPercent, isRoth, iraPercent }
+  return { net, gross, leftover, freeToInvest, contributionPercent, isRoth, iraPercent, leaveCents: leave?.monthlyCents ?? 0 }
 }
 
 export const getIncomeChangeNotice = (journeyData) => {
@@ -384,12 +418,13 @@ export const getIncomeChangeNotice = (journeyData) => {
   // Use the same monthly rounding as getIncomeFigures. Include any cost
   // edits since the last snapshot so the available balance reconciles.
   const previousPayroll = previousGross == null ? null : Math.round(previousGross * (seenPercent / 100))
-  const previousCosts = previousNet != null && Number.isFinite(seen.leftover) ? previousNet - seen.leftover : null
+  const previousCosts = previousNet != null && Number.isFinite(seen.leftover) ? previousNet - seen.leftover - (seen.leaveCents ?? 0) / 100 : null
   const changes = [
     { label: 'Gross pay', before: previousGross, now: flow.gross },
     { label: '401(k) from pay', before: previousPayroll, now: flow.deductions },
     { label: 'Take-home pay', before: previousNet, now: flow.net },
     { label: 'Expenses and debt minimums', before: previousCosts, now: flow.expenses + flow.debtMinPayments },
+    { label: 'Unpaid time off', before: (seen.leaveCents ?? 0) / 100, now: (flow.leave?.monthlyCents ?? 0) / 100 },
     { label: 'Roth IRA', before: previousIra, now: flow.iraMonthly },
     { label: 'After expenses and Roth IRA', before: previousFree, now: flow.freeToInvest },
   ].filter(({ before, now }) => before != null && Math.abs(now - before) >= 1)

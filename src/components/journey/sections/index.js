@@ -55,6 +55,7 @@ export const INITIAL_JOURNEY_DATA = {
   incomeEntryBasis: '',
   incomeEntryAmount: '',
   incomeRetirementTreatment: null,
+  unpaidLeave: null,
   // Drives the state slice of the tax estimate. '' means they'd rather
   // not say, and a national-average rate is used instead.
   taxStateCode: '',

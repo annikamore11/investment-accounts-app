@@ -105,7 +105,7 @@ export default function GuidedHome({ items, data, completed, onOpen, onDashboard
       </ol>
       {!current && <div className="mt-5 flex justify-end">
         <button type="button" className="plan-action" onClick={onDashboard}>
-          View my dashboard <ArrowRight className="size-4" aria-hidden="true" />
+          Go to Home <ArrowRight className="size-4" aria-hidden="true" />
         </button>
       </div>}
     </section>

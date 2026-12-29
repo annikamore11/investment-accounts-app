@@ -87,7 +87,7 @@ export default function ActionPlan({ plan, report, step, journeyData, cashflow, 
   }
   if (!item) return (
     <div className="action-plan action-overview plan-type space-y-5">
-      <button type="button" className="guide-link" onClick={onExit}><ArrowLeft className="size-4" /> Back to dashboard</button>
+      <button type="button" className="guide-link" onClick={onExit}><ArrowLeft className="size-4" /> Back to Home</button>
       {helpFirst && <p>Your monthly budget comes first. You can still review the steps you’ve already set up.</p>}
       {helpFirst ? <details className="plan-surface">
         <summary className="cursor-pointer font-semibold text-plan-action">Your savings and investment steps</summary>
@@ -113,7 +113,7 @@ export default function ActionPlan({ plan, report, step, journeyData, cashflow, 
         <PaycheckPlan {...{ journeyData, cashflow, retirementKnown, onUpdate, onFinish }} onOpenRetirement={() => onTopic('retirement')} />
       </PlanUpdateContext.Provider>}
       {step === 'accounts' && (item.done
-        ? <button type="button" className="plan-action" onClick={onFinish}>Back to dashboard <ArrowRight className="size-4" /></button>
+        ? <button type="button" className="plan-action" onClick={onFinish}>Back to Home <ArrowRight className="size-4" /></button>
         : <FidelitySetup embedded journeyData={journeyData} onUpdate={onUpdate} onDone={onExit} />)}
       {step === 'investments' && !plan.accounts.length && <p>There are no accounts to review yet. You can add one in your financial snapshot.</p>}
       {step === 'automation' && !plan.schedules.length && <p>Your plan has no recurring contributions to schedule. Revisit your paycheck plan when you’re ready to set money aside.</p>}
@@ -132,7 +132,7 @@ export default function ActionPlan({ plan, report, step, journeyData, cashflow, 
       {step === 'automation' && <AccountSteps items={plan.schedules} onFinish={onFinish}>
         {(task, next, more) => <ScheduleGuide {...shared} {...{ task, next, more, cashflow }} />}
       </AccountSteps>}
-      {step !== 'accounts' && <button type="button" className="guide-link" onClick={onExit}>Back to dashboard</button>}
+      {step !== 'accounts' && <button type="button" className="guide-link" onClick={onExit}>Back to Home</button>}
     </div>
   )
 }

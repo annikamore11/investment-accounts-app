@@ -133,7 +133,7 @@ function OtherBanks({ accent }) {
   )
 }
 
-export default function SavingsComparison({ onboarding = false, currentType }) {
+export default function SavingsComparison({ currentType }) {
   const { data: fund, loading, refresh, onToggle } = useComparison(getSpaxxQuote)
   const sweepRequest = useComparison(getSweepQuote)
   const sweep = sweepRequest.data
@@ -143,11 +143,11 @@ export default function SavingsComparison({ onboarding = false, currentType }) {
     if (showSweep) sweepRequest.onToggle(event)
     if (showFund) onToggle(event)
   }
-  const accent = onboarding ? 'text-accent-green-700' : 'text-plan-action'
+  const accent = 'text-plan-action'
   return (
     <details className="mt-2 text-sm" onToggle={loadRates}>
       <summary className={`cursor-pointer py-2 font-medium ${accent}`}>Compare emergency savings options</summary>
-      <div className={`mt-2 space-y-4 rounded-xl p-4 sm:p-5 ${onboarding ? 'bg-onboarding-field text-primary-800' : 'bg-plan-highlight-surface text-canvas-text'}`}>
+      <div className="mt-2 space-y-4 rounded-xl bg-plan-highlight-surface p-4 text-canvas-text sm:p-5">
         <p className="border-b border-current/15 pb-4 leading-relaxed">
           <strong>Rates and yields can change.</strong> The option that pays the most today might come in second next week.
           High-yield savings accounts and money market funds typically earn more than a basic savings account that pays very little interest.
@@ -156,7 +156,7 @@ export default function SavingsComparison({ onboarding = false, currentType }) {
           <h4 className="text-base font-semibold">{showFund && showSweep ? 'Keeping cash at Fidelity' : 'Another option at Fidelity'}</h4>
           <p className="mt-1 leading-relaxed">A Fidelity <a className={link} href={cashOptionsUrl} target="_blank" rel="noreferrer">Cash Management Account</a> can hold uninvested cash in SPAXX or the FDIC deposit sweep.</p>
         </div>
-        {showFund && <div className={`rounded-lg p-4 ${onboarding ? 'border border-primary-300 bg-onboarding-paper' : 'bg-chrome-panel'}`}>
+        {showFund && <div className="rounded-lg bg-chrome-panel p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h5 className="font-semibold">Fidelity SPAXX</h5>
             <div aria-live="polite">

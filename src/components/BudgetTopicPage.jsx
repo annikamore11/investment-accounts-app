@@ -1,8 +1,8 @@
 'use client'
 
 import { Banknote, CalendarDays, CreditCard, Pencil, Wallet } from 'lucide-react'
-import { formatCents, getConfirmedPaycheckPlan, getPayAfterTaxSetAside, getTakeHomeBreakdown } from '@/utils/paycheckPlan'
-import TopicPageShell, { formatDollars } from './TopicPageShell'
+import { getConfirmedPaycheckPlan } from '@/utils/paycheckPlan'
+import TopicPageShell from './TopicPageShell'
 import { PlanUpdateButton } from './PlanUpdateActions'
 import { Panel } from './TopicPanels'
 import { CashflowPanel, DebtPanel, IncomePanel, SpendingPanel } from './BudgetDashboard'
@@ -35,30 +35,11 @@ const WorkPanel = ({ journeyData, needsIncomeUpdate }) => (
   </Panel>
 )
 
-const BudgetTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionState, onStartSetup, onRedoSetup, onReviewStep, incomeNotice, onAcknowledgeIncomeChange, viewId, onChangeView, cashflow, retirementKnown, onOpenRetirement, onOpenAutomation, onOpenGlossary, pendingAccountSetup, onOpenAccountSetup, onOpenHome }) => {
-  const tiers = plan.tiers.filter((tier) => TOPIC_TIER_IDS.includes(tier.id))
-  const { expenses, debtMinPayments, freeToInvest, iraMonthly, provisional, hasIncome, hasSpending, status } = cashflow
+const BudgetTopicPage = ({ journeyData, onUpdate, onOpenGuide, sectionState, onReviewStep, incomeNotice, onAcknowledgeIncomeChange, viewId, onChangeView, cashflow, retirementKnown, onOpenRetirement, onOpenAutomation, onOpenGlossary, pendingAccountSetup, onOpenAccountSetup, onOpenHome }) => {
+  const { status } = cashflow
   const needsIncomeUpdate = sectionState?.reviewSteps.some(({ name, needsUpdate }) => name === 'Income' && needsUpdate)
   const hasCashflow = status !== 'unknown'
   const paycheckPlan = getConfirmedPaycheckPlan(journeyData, cashflow, retirementKnown)
-  const shortfall = status === 'shortfall' && !paycheckPlan
-  const bufferCents = paycheckPlan ? getTakeHomeBreakdown(cashflow, paycheckPlan.allocations).bufferCents : null
-  const metrics = [
-    {
-      label: paycheckPlan ? 'Monthly checking buffer' : shortfall ? 'Monthly shortfall' : 'Available each month',
-      value: paycheckPlan ? formatCents(bufferCents) : hasCashflow ? formatDollars(Math.abs(freeToInvest)) : null,
-      caption: paycheckPlan ? 'After expenses and savings in your confirmed plan' : hasCashflow
-        ? `${provisional ? 'Estimated after' : 'After'} bills, debt minimums${iraMonthly > 0 ? ', and your Roth IRA' : ''}`
-        : undefined,
-      warning: shortfall,
-    },
-    {
-      label: cashflow.taxesWithheld === false ? 'Pay after tax set-aside' : 'Monthly take-home',
-      value: hasIncome ? formatDollars(getPayAfterTaxSetAside(cashflow, paycheckPlan?.allocations)) : null,
-      caption: hasIncome ? (cashflow.taxesWithheld === false ? 'Each month, before bills and savings' : 'After taxes and payroll deductions') : 'Add or update your pay below',
-    },
-    { label: 'Monthly bills and debt', value: hasSpending ? formatDollars(expenses + debtMinPayments) : null },
-  ]
   const views = [
     {
       id: 'budget', label: 'Your monthly budget', description: 'What you spend, and what is left', title: 'My budget', icon: Wallet,
@@ -95,31 +76,8 @@ const BudgetTopicPage = ({ journeyData, plan, onUpdate, onOpenGuide, sectionStat
       </>,
     },
   ]
-  const nextStep = shortfall
-    ? { label: 'Review your monthly budget', description: 'Your recorded expenses and contributions exceed your take-home pay.', view: 'budget' }
-    : incomeNotice ? { label: 'See what changed in your pay breakdown', view: 'pay' }
-      : !paycheckPlan && status === 'balanced' ? { label: 'Review your paycheck plan', description: 'Your take-home pay is already assigned.', view: 'paycheck-plan' } : null
-
-  return (
-    <TopicPageShell
-      onOpenGlossary={onOpenGlossary}
-      title="Budget & Income"
-      metrics={metrics}
-      tiers={tiers}
-      journeyData={journeyData}
-      onUpdate={onUpdate}
-      onOpenGuide={onOpenGuide}
-      sectionState={sectionState}
-      onStartSetup={onStartSetup}
-      onRedoSetup={onRedoSetup}
-      onReviewStep={onReviewStep}
-      views={views}
-      viewId={viewId}
-      onChangeView={onChangeView}
-      nextStep={nextStep}
-      primaryViewId={paycheckPlan ? 'pay' : 'paycheck-plan'}
-    />
-  )
+  return <TopicPageShell title="Budget & Income"
+    {...{ sectionState, onReviewStep, views, viewId, onChangeView, onOpenGlossary }} />
 }
 
 export default BudgetTopicPage

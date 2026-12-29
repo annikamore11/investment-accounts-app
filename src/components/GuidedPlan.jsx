@@ -156,7 +156,7 @@ const Forward = ({ children, onClick }) => (
 function chapterReport(id, data, flow) {
   if (id === 'budget') {
     if (flow.status === 'unknown' || !flow.hasDebtInfo) return ['Your monthly budget', 'Fill in missing details when you have them. We’ll start with your regular income and expenses.']
-    return ['Here’s where you stand.', 'You have ' + formatCents(flow.availableCents) + ' left each month after the expenses you shared. We’ll use your budget to size your emergency fund.']
+    return ['Here’s where you stand.', 'You have ' + formatCents(flow.availableCents) + ' left each month after expenses' + (flow.leave ? ' and your unpaid time off reserve' : '') + '. We’ll use your budget to size your emergency fund.']
   }
   if (id === 'emergencyFund') {
     const gap = Math.max(0, Number(data.emergencyFundGoal) - Number(data.emergencyFundCurrentAmount || 0))

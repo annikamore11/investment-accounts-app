@@ -47,7 +47,6 @@ import BudgetTopicPage from './BudgetTopicPage'
 import EmergencyFundTopicPage from './EmergencyFundTopicPage'
 import RetirementTopicPage from './RetirementTopicPage'
 import InvestingTopicPage from './InvestingTopicPage'
-import AutomationPage from './AutomationPage'
 import GlossaryPage from './GlossaryPage'
 import ResourcesPage from './ResourcesPage'
 
@@ -159,7 +158,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
   const [activeTopic, setActiveTopic] = useState(() => {
     const topic = searchParams.get('topic')
     if (topic === 'glossary') return topic
-    return onboardingComplete && (TOPIC_PAGES[topic] || topic === 'automation' || topic === 'actions' || topic === 'resources') ? topic : null
+    if (topic === 'automation' && onboardingComplete) return 'actions'
+    if (cashFirst && TOPIC_PAGES[topic] && topic !== 'budget') return null
+    return onboardingComplete && (TOPIC_PAGES[topic] || topic === 'actions' || topic === 'resources') ? topic : null
   })
 
   const [activeSection, setActiveSection] = useState(() => {
@@ -182,7 +183,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
     window.history.replaceState(null, '', url)
   }, [searchParams, onboardingComplete])
 
-  const [topicView, setTopicView] = useState(null)
+  const [topicView, setTopicView] = useState(() => searchParams.get('topic') === 'automation' ? 'automation' : null)
+  const detailTopic = TOPIC_PAGES[activeTopic] && !topicView ? activeTopic : null
+  const closeDetail = () => setActiveTopic(null)
   // Set when a section finishes and there's something to celebrate.
   const [unlockReveal, setUnlockReveal] = useState(false)
   const mainContentRef = useRef(null)
@@ -312,6 +315,17 @@ function AppHome({ user, savedJourney, persist, reset }) {
   }
 
   const handleGoToTopic = (topicId, view = null) => {
+    if (topicId === 'automation') return handleGoToTopic('actions', 'automation')
+    if (topicId === 'budget' && view === 'paycheck-plan') return handleGoToTopic('actions', 'paycheck')
+    if (topicId === 'budget' && view === 'pay') view = null
+    if (topicId === 'investing' && view === 'goal') view = null
+    if (topicId === 'emergencyFund' && view === 'transfers') return handleGoToTopic('resources', 'transfers')
+    // Opening a card keeps Home mounted at the same scroll position and milestone.
+    if (TOPIC_PAGES[topicId] && !view && !activeSection && !activeGuide && !activeTopic && !homeView) {
+      setActiveTopic(topicId)
+      setTopicView(null)
+      return
+    }
     setChangeSummary(null)
     setUnlockReveal(false)
     if (!topicId) setExistingPlan(false)
@@ -439,6 +453,14 @@ function AppHome({ user, savedJourney, persist, reset }) {
       return []
     }),
   ]
+
+  const openNotification = (id, view) => {
+    const section = sectionStates.find(item => item.id === id)
+    const review = section?.reviewSteps[0]
+    if (!view && review) return reviewSectionAnswer(id, review.index, { returnHome: true })
+    if (!view && section && !section.done) return startSetup(id, section.resumeStep)
+    handleGoToTopic(id, view)
+  }
 
   // Nobody's answered anything yet — the dashboard shouldn't pretend to
   // have a Flight Path to show, just a single clear way to start one.
@@ -610,8 +632,8 @@ function AppHome({ user, savedJourney, persist, reset }) {
       )}
 
       <AppSidebar
-        currentSection={onOverview || guided || activeSection?.reviewing || (cashFirst && activeTopic === 'budget')
-          ? 'answers' : activeSection?.id || activeTopic || 'dashboard'}
+        currentSection={onOverview || guided || activeSection?.reviewing
+          ? 'answers' : detailTopic ? 'dashboard' : activeSection?.id || activeTopic || 'dashboard'}
         settingsOnly={!onboardingComplete || !!unlockReveal}
         sectionStates={sectionStates}
         onStartOver={() => setShowResetConfirm(true)}
@@ -628,7 +650,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
         <div ref={mainContentRef} className="h-full scroll-pt-21 overflow-y-auto overscroll-contain">
           {guided ? null : user ? (
             <ProfileBar user={user}>
-              {onboardingComplete && !onOverview && <NotificationsBell items={notifications} onSelect={handleGoToTopic} />}
+              {onboardingComplete && !onOverview && <NotificationsBell items={notifications} onSelect={openNotification} />}
             </ProfileBar>
           ) : (
             <div className="plan-type @container relative z-30 mx-4 flex items-center justify-end gap-2 bg-transparent pt-4 pb-6 sm:mx-6">
@@ -636,7 +658,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
                 <Image src="/assets/logo/Sprout2.svg" alt="" width={30} height={30} className="brand-logo" />
               </button>
               <GuestSaveBanner />
-              {setupStarted && onboardingComplete && !onOverview && <NotificationsBell items={notifications} onSelect={handleGoToTopic} />}
+              {setupStarted && onboardingComplete && !onOverview && <NotificationsBell items={notifications} onSelect={openNotification} />}
             </div>
           )}
 
@@ -681,7 +703,8 @@ function AppHome({ user, savedJourney, persist, reset }) {
 
               if (cashFirst && !activeSection && !['resources', 'glossary'].includes(activeTopic)) {
                 const view = homeView === 'overview' ? 'answers' : activeTopic === 'actions' && topicView === 'pattern' ? 'pattern' : activeTopic
-                return <CashFlowPlan key={view || 'home'} data={journeyData} flow={cashflow} view={view}
+                return <CashFlowPlan key={detailTopic ? 'home' : view || 'home'} data={journeyData} flow={cashflow} view={detailTopic ? null : view}
+                  showBudget={detailTopic === 'budget'} onCloseBudget={closeDetail}
                   notice={incomeNotice} onAcknowledge={acknowledgeIncomeChange}
                   onOpen={handleGoToTopic} onEdit={editPlan} onUpdate={updateJourneyData}
                   onExisting={fullSnapshot ? () => { handleGoToTopic('actions'); setExistingPlan(true) } : null} />
@@ -734,18 +757,6 @@ function AppHome({ user, savedJourney, persist, reset }) {
                 )
               }
 
-              if (activeTopic === 'automation') {
-                return (
-                  <AutomationPage
-                    onUpdate={updateJourneyData}
-                    {...{ journeyData, cashflow, confirmedPlan, pendingAccountSetup }}
-                    onOpenSchedule={() => openAction('automation')}
-                    onGoToTopic={handleGoToTopic}
-                    onOpenBudget={budgetReady ? undefined : () => openSectionFlow(KEYSTONE_SECTION_ID)}
-                  />
-                )
-              }
-
               if (activeTopic === 'resources') {
                 return <ResourcesPage view={topicView} onOpen={view => handleGoToTopic('resources', view)} />
               }
@@ -759,11 +770,8 @@ function AppHome({ user, savedJourney, persist, reset }) {
                 </>
               }
 
-              const TopicPage = activeTopic && TOPIC_PAGES[activeTopic]
+              const TopicPage = topicView && TOPIC_PAGES[activeTopic]
               if (TopicPage) {
-                // Locked only means "the keystone section isn't done yet".
-                // A section that's merely unanswered isn't locked — it
-                // opens its own questions, which is the whole point.
                 if (!isSectionUnlocked(activeTopic, journeyData)) {
                   return (
                     <LockedTopicPage
@@ -775,23 +783,14 @@ function AppHome({ user, savedJourney, persist, reset }) {
                     />
                   )
                 }
-                // The page is always the destination now. Opening a
-                // section with questions left used to drop straight into
-                // the first one, which made the page itself unreachable
-                // until you'd finished answering — so the page carries
-                // one clear button into the questions instead (see
-                // SectionSetupCard in TopicPageShell.jsx).
                 return (
                   <TopicPage
                     journeyData={journeyData}
-                    plan={plan}
                     onUpdate={updateJourneyData}
                     onOpenGuide={showGuide}
                     viewId={topicView}
-                    onChangeView={(view) => { setTopicView(view); toTop() }}
+                    onChangeView={view => handleGoToTopic(view ? activeTopic : null, view)}
                     sectionState={sectionStates.find((state) => state.id === activeTopic)}
-                    onStartSetup={(stepIndex) => startSetup(activeTopic, stepIndex)}
-                    onRedoSetup={() => openSectionFlow(activeTopic, 0, { replay: 'section' })}
                     onReviewStep={(stepIndex) => reviewSectionAnswer(activeTopic, stepIndex)}
                     incomeNotice={incomeNotice}
                     onAcknowledgeIncomeChange={acknowledgeIncomeChange}
@@ -804,18 +803,12 @@ function AppHome({ user, savedJourney, persist, reset }) {
                     onOpenAutomation={() => handleGoToTopic('automation')}
                     onOpenPaycheckPlan={() => handleGoToTopic('budget', 'paycheck-plan')}
                     onOpenGlossary={(termId) => handleGoToTopic('glossary', termId)}
-                    fundingNotice={activeTopic !== 'budget' && ['balanced', 'shortfall'].includes(cashflow.status) ? {
-                      label: cashflow.status === 'shortfall' ? 'Review your budget' : 'Open your paycheck plan',
-                      description: cashflow.status === 'shortfall'
-                        ? 'Your monthly budget has a shortfall. Review it before adding contributions.'
-                        : 'Your current commitments use all of your take-home pay.',
-                      onClick: () => handleGoToTopic('budget', cashflow.status === 'shortfall' ? 'pay' : 'paycheck-plan'),
-                    } : null}
                   />
                 )
               }
               return (
                 <FlightPlanDashboard
+                  detailTopic={detailTopic} onCloseDetail={closeDetail} onAcknowledge={acknowledgeIncomeChange}
                   report={report} milestoneSection={milestoneSection} onMilestoneChange={setMilestoneSection}
                   incomeNotice={incomeNotice}
                   actionPlan={actionPlan} confirmedPlan={confirmedPlan} onAction={openAction} recent={completedChapter}

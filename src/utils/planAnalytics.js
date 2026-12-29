@@ -29,11 +29,13 @@ export function monthlyBudget(flow, allocations) {
   const { living = 0, debt = 0, tax = 0 } = Object.fromEntries(rows.map(row => [row.id, row.cents]))
   const takeHome = takeHomeCents - tax
   const outflow = living + debt
-  const savings = takeHome - outflow - bufferCents
+  const leave = flow.leave?.monthlyCents ?? 0
+  const savings = takeHome - outflow - leave - bufferCents
   return {
     takeHome: flow.hasIncome === false ? null : takeHome,
     living: flow.hasSpending === false ? null : living,
     debt: flow.hasDebtInfo ? debt : null,
+    ...(leave ? { leave } : {}),
     savings,
     buffer: flow.status === 'unknown' || !flow.hasDebtInfo ? null : bufferCents,
   }
