@@ -1,7 +1,7 @@
 'use client'
 
 import { useLayoutEffect, useRef } from 'react'
-import { ArrowRight, ChartNoAxesCombined, Check, ChevronRight } from 'lucide-react'
+import { ArrowRight, ChartNoAxesCombined, Check, ChevronRight, Flag, PiggyBank, ShieldCheck } from 'lucide-react'
 import { formatCents } from '@/utils/paycheckPlan'
 import styles from './SectionUnlockReveal.module.css'
 
@@ -32,23 +32,38 @@ function Sprout() {
   </svg>
 }
 
-export default function SectionUnlockReveal({ flow, onDone, onExplore, changeSummary }) {
+const icons = { emergencyFund: ShieldCheck, retirement: PiggyBank, investing: ChartNoAxesCombined, priorities: Flag }
+
+export function SectionChoices({ items, onOpen }) {
+  return items.filter(item => item.id !== 'budget').map(item => {
+    const Icon = icons[item.id]
+    return (
+      <button key={item.id} type="button" className={styles.next} onClick={() => onOpen(item.cursor)}>
+        <Icon aria-hidden="true" /> {item.label}
+        <span>{item.done ? 'Review' : item.started ? 'Continue' : 'Start'}</span>
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+    )
+  })
+}
+
+export default function SectionUnlockReveal({ flow, items, onDone, onOpen, showActionPlan }) {
   const title = useRef(null)
   useLayoutEffect(() => { title.current?.focus({ preventScroll: true }) }, [])
   return <section className={'plan-type ' + styles.reveal} aria-labelledby="unlock-title">
     <div className={styles.hero}>
       <p className="flex items-center justify-center gap-2 text-sm font-semibold"><Check size={18} /> Budget &amp; Income complete</p>
       <Sprout />
-      <h1 id="unlock-title" ref={title} tabIndex={-1} className="font-display outline-none">You’ve unlocked Investing!</h1>
-      {changeSummary && <p className="mt-4 text-sm font-semibold text-white" role="status">{changeSummary}</p>}
-      <p className="mx-auto mt-4 max-w-[44ch] leading-relaxed text-white/90">Your budget shows about {formatCents(flow.availableCents)} left each month. Continue your snapshot to check your savings and retirement contributions, or explore investing now.</p>
+      <h1 id="unlock-title" ref={title} tabIndex={-1} className="font-display outline-none">All sections unlocked!</h1>
+      <p className="mx-auto mt-4 max-w-[44ch] leading-relaxed text-white/90">
+        {flow.hasDebtInfo && flow.status === 'surplus' && <>Your budget shows about {formatCents(flow.availableCents)} left each month. </>}
+        Choose any section to continue your snapshot.
+      </p>
     </div>
-    <button type="button" className={styles.next} onClick={onExplore}>
-      <ChartNoAxesCombined aria-hidden="true" /> Investing <span>Explore</span><ChevronRight size={16} aria-hidden="true" />
-    </button>
+    <SectionChoices items={items} onOpen={onOpen} />
     <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
       <button type="button" className="plan-action" onClick={onDone}>
-        Continue my snapshot <ArrowRight className="size-4" />
+        {showActionPlan ? 'View my action plan' : 'View my snapshot'} <ArrowRight className="size-4" />
       </button>
     </div>
   </section>

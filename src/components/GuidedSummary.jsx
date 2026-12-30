@@ -1,3 +1,4 @@
+import { monthlyExtraCents } from '@/utils/budgetExtras'
 import { getDebtMinPayments, getTotalExpenses, getMoneyFlow } from '@/utils/budgetMath'
 import { formatCents } from '@/utils/paycheckPlan'
 import { getGoalTimeline } from '@/utils/accountSetup'
@@ -13,7 +14,10 @@ function figures(id, step, data, flow, score, retirementKnown) {
   const emergency = Number(data.emergencyFundGoal) || 0
   const saved = Number(data.emergencyFundCurrentAmount) || 0
   const cash = flow.status === 'unknown' ? '—' : formatCents(Math.abs(flow.availableCents))
-  const budget = [['Monthly spending', money(data.monthlyExpenses)], ['Debt minimums', data.hasDebt == null ? '—' : money(getDebtMinPayments(data))]]
+  const regular = [['Monthly spending', money(data.monthlyExpenses)], ['Debt minimums', data.hasDebt == null ? '—' : money(getDebtMinPayments(data))]]
+  const occasional = monthlyExtraCents(data.occasionalExpenses)
+  const budget = occasional ? [...regular, ['Occasional expenses', formatCents(occasional)]] : regular
+  const other = flow.extraIncomeCents ? [['Other regular income', formatCents(flow.extraIncomeCents)]] : []
   const leave = flow.leave ? [['Unpaid time off', formatCents(flow.leave.monthlyCents)]] : []
   const remaining = flow.status === 'shortfall' ? 'Monthly shortfall' : 'Available each month'
   if (step === 'Work and age') {
@@ -24,15 +28,17 @@ function figures(id, step, data, flow, score, retirementKnown) {
     ], 'Next, we’ll compare your regular expenses with what you take home.']
   }
   if (step === 'Monthly spending' || step === 'Debt') {
-    return ['Monthly commitments', money(expenses), budget, 'Count each bill once. We’ll subtract these regular costs from your take-home pay.']
+    return ['Monthly commitments', money(expenses + occasional / 100), budget, 'Count each bill once. We’ll subtract these regular costs from your take-home pay.']
   }
   if (step === 'Income') {
     const pay = getMoneyFlow(data)
     const entered = data.netMonthlyIncome !== '' || data.grossMonthlyIncome !== ''
-    return [pay.estimatedSide === 'net' ? 'Estimated monthly take-home' : 'Monthly take-home', entered ? money(pay.net) : '—', [
+    return [pay.estimatedSide === 'net' ? 'Estimated monthly take-home' : 'Monthly take-home', entered ? money(pay.net + pay.extraIncomeCents / 100) : '—', [
       [pay.estimatedSide === 'gross' ? 'Est. gross pay' : 'Gross pay', entered ? money(pay.gross) : '—'],
       [pay.taxesWithheld ? 'Tax & payroll deductions' : 'Tax set-aside', entered ? money(pay.gross - pay.net) : '—'],
-      ['Monthly expenses', money(expenses)],
+      ...(pay.extraIncomeCents ? [['Other regular income', formatCents(pay.extraIncomeCents)]] : []),
+      ['Expenses and debt', money(expenses)],
+      ...(occasional ? [['Occasional expenses', formatCents(occasional)]] : []),
       ...(pay.leave ? [['Unpaid time off', formatCents(pay.leave.monthlyCents)]] : []),
       [pay.leave ? 'After expenses and reserve' : 'After expenses', entered ? money(pay.leftover) : '—'],
     ], 'We compare regular pay with recurring expenses. Bonuses and commissions are separate.', pay.bonus]
@@ -40,11 +46,11 @@ function figures(id, step, data, flow, score, retirementKnown) {
   if (id === 'budget') {
     return ['Starting financial score', score.score + ' / 100', [
       ['Milestones reached', score.reached + ' of ' + score.checkpoints.length],
-      ['Monthly take-home', flow.hasIncome ? money(flow.net) : '—'], ...budget, ...leave,
+      ['Monthly take-home', flow.hasIncome ? money(flow.net) : '—'], ...other, ...budget, ...leave,
     ], 'Your score reflects the milestones you’ve reached so far. It updates as you fill in your plan.']
   }
   if (id === 'emergencyFund') {
-    if (step === 'Where you bank') return ['One month of expenses', money(expenses), budget, 'We’ll use your bank type to tailor the steps for moving money.']
+    if (step === 'Where you bank') return ['One month of expenses', money(expenses), regular, 'We’ll use your bank type to tailor the steps for moving money.']
     const picking = step === 'Your goal'
     return [picking ? 'Your savings target' : 'Still to save', emergency ? money(picking ? emergency : Math.max(0, emergency - saved)) : '—',
       picking ? [['Monthly expenses', money(expenses)], ['Months covered', expenses && emergency ? Number((emergency / expenses).toFixed(1)) : '—']]
@@ -79,8 +85,8 @@ function figures(id, step, data, flow, score, retirementKnown) {
       [['Goal', goal.name], ['Already saved', formatCents(timeline.savedCents)], ['Left to save', timeline.remainingCents == null ? '—' : formatCents(timeline.remainingCents)], [remaining, cash]],
       null, null, explanation]
   }
-  return [remaining, cash, [['Monthly take-home', flow.hasIncome ? money(flow.net) : '—'], ...budget, ...leave, ['Roth IRA', money(flow.iraMonthly)]],
-    flow.status === 'unknown' ? 'We need your pay and spending to calculate what’s available.' : 'This is what’s left after regular spending, debt payments, current Roth IRA contributions' + (flow.leave ? ' and your time off reserve.' : '.')]
+  return [remaining, cash, [['Monthly take-home', flow.hasIncome ? money(flow.net) : '—'], ...other, ...budget, ...leave, ['Roth IRA', money(flow.iraMonthly)]],
+    flow.status === 'unknown' ? 'We need your pay and spending to calculate what’s available.' : 'This is what’s left after spending, debt payments, reserves and current Roth IRA contributions.']
 }
 
 export function MonthlyBudgetSummary({ flow }) {
@@ -89,6 +95,8 @@ export function MonthlyBudgetSummary({ flow }) {
   const title = !known ? 'Your monthly budget' : gap ? 'Monthly gap' : 'Left each month'
   const rows = [
     ['Take-home pay', flow.hasIncome ? money(flow.net) : '—'],
+    ...(flow.extraIncomeCents ? [['Other regular income', formatCents(flow.extraIncomeCents)]] : []),
+    ...(flow.occasionalCents ? [['Occasional expenses', formatCents(-flow.occasionalCents)]] : []),
     ['Regular expenses', flow.hasSpending ? money(-flow.expenses || 0) : '—'],
     ['Debt minimums', flow.hasDebtInfo ? money(-flow.debtMinPayments || 0) : '—'],
   ]
@@ -99,6 +107,7 @@ export function MonthlyBudgetSummary({ flow }) {
     <div className="guide-figure">{known ? formatCents(Math.abs(flow.availableCents)) : 'Incomplete'}</div>
     <dl>{rows.map(([label, amount]) => <div key={label}><dt>{label}</dt><dd>{amount}</dd></div>)}</dl>
     <p>{!known ? 'Add the missing amounts to see how much your regular pay covers.'
+      : flow.occasionalCents ? 'We’ve included a monthly amount for occasional costs. Update Monthly spending to change it.'
       : flow.leave ? 'This includes your planned reserve for unpaid time off. Update your pay to change it.'
       : gap ? 'This is how much more goes out than comes in each month.'
         : 'Your regular costs use all of your take-home pay.'}</p>

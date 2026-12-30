@@ -1,5 +1,6 @@
 'use client'
 
+import CheckingCushion from './CheckingCushion'
 import { useState } from 'react'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import { formatCents } from '@/utils/paycheckPlan'
@@ -15,7 +16,16 @@ import IncomeChangeNotice from './IncomeChangeNotice'
 const money = dollars => formatCents(Math.round(dollars * 100))
 
 function reserveSummary(flow) {
-  if (!flow.leave || flow.status === 'unknown' || flow.availableCents > 0) return null
+  if (flow.status === 'unknown' || flow.availableCents > 0) return null
+  if (flow.occasionalCents) {
+    const reserves = flow.occasionalCents + (flow.leave?.monthlyCents ?? 0)
+    const before = flow.availableCents + reserves
+    const purpose = flow.leave ? 'occasional expenses and unpaid time off' : 'occasional expenses'
+    const result = flow.availableCents < 0 ? 'a monthly gap of ' + formatCents(-flow.availableCents) : 'nothing left over'
+    if (before < 0) return 'You have ' + result + ', including ' + formatCents(reserves) + ' set aside for ' + purpose + '.'
+    return 'You have ' + formatCents(before) + ' left each month. Setting aside ' + formatCents(reserves) + ' for ' + purpose + ' leaves ' + result + '.'
+  }
+  if (!flow.leave) return null
   const before = flow.availableCents + flow.leave.monthlyCents
   const reserve = formatCents(flow.leave.monthlyCents)
   if (before < 0) return 'Your monthly gap of ' + formatCents(-flow.availableCents) + ' includes ' + reserve + ' planned for unpaid time off.'
@@ -23,7 +33,7 @@ function reserveSummary(flow) {
     (flow.availableCents < 0 ? 'That leaves a gap of ' + formatCents(-flow.availableCents) + '.' : 'The reserve uses the full amount.')
 }
 
-export function BudgetPatternQuestion({ flow, pattern, backButton, onSave }) {
+export function BudgetPatternQuestion({ flow, pattern, backButton, onSave, submitLabel = 'View my action plan' }) {
   const [answer, setAnswer] = useState(budgetPatterns.find(item => item.value === pattern)?.value)
   const question = 'Is this a typical month for you?'
   return <div className="guide-columns">
@@ -40,7 +50,7 @@ export function BudgetPatternQuestion({ flow, pattern, backButton, onSave }) {
       <div className="guide-actions">
         {backButton}
         <button type="button" className="plan-action disabled:opacity-45" disabled={!answer} onClick={() => onSave(answer)}>
-          View my action plan <ArrowRight className="size-4" aria-hidden="true" />
+          {submitLabel} <ArrowRight className="size-4" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -51,6 +61,8 @@ export function BudgetPatternQuestion({ flow, pattern, backButton, onSave }) {
 function BudgetReview({ flow, onEdit, onOpen, notice, onAcknowledge }) {
   const rows = [
     ['Income', 'Take-home pay', flow.hasIncome && money(flow.net)],
+    ...(flow.extraIncomeCents ? [['Income', 'Other regular income', formatCents(flow.extraIncomeCents)]] : []),
+    ...(flow.occasionalCents ? [['Monthly spending', 'Occasional expenses', formatCents(flow.occasionalCents)]] : []),
     ['Monthly spending', 'Regular expenses', flow.hasSpending && money(flow.expenses)],
     ['Debt', 'Debt minimums', flow.hasDebtInfo && money(flow.debtMinPayments)],
     ...(flow.leave ? [['Income', 'Unpaid time off', formatCents(flow.leave.monthlyCents)]] : []),
@@ -119,7 +131,7 @@ function budgetStep(missing, pattern) {
   }
 }
 
-export default function CashFlowPlan({ data, flow, view, onOpen, onEdit, onUpdate, notice, onAcknowledge, onExisting, showBudget, onCloseBudget }) {
+export default function CashFlowPlan({ data, flow, view, onOpen, onEdit, onUpdate, notice, onAcknowledge, onExisting, showBudget, onCloseBudget, children }) {
   const snapshot = view === 'answers'
   const pattern = getBudgetMilestone(flow, data.budgetPattern)
   const missing = flow.status === 'unknown' || !flow.hasDebtInfo
@@ -135,7 +147,13 @@ export default function CashFlowPlan({ data, flow, view, onOpen, onEdit, onUpdat
     </div>
   }
   if (snapshot) {
-    return <BudgetReview {...{ flow, onEdit, onOpen, notice, onAcknowledge }} />
+    return <>
+      <BudgetReview {...{ flow, onEdit, onOpen, notice, onAcknowledge }} />
+      <section className="plan-type mx-auto max-w-[56rem]">
+        <h2 className="text-xl font-semibold text-canvas-heading">Other snapshot sections</h2>
+        {children}
+      </section>
+    </>
   }
   if (missing) {
     return <section className="plan-type action-plan mx-auto max-w-[48rem] space-y-4">
@@ -161,9 +179,9 @@ export default function CashFlowPlan({ data, flow, view, onOpen, onEdit, onUpdat
     <section aria-labelledby="budget-plan">
       <p className="mb-3 text-sm font-semibold text-plan-action">Your action plan</p>
       <h1 id="budget-plan" className="font-display text-3xl font-normal text-balance text-canvas-heading sm:text-4xl">{pattern.title}</h1>
-      {flow.leave && <p className="mt-3 text-canvas-muted">{reserveSummary(flow)}</p>}
+      {(flow.leave || flow.occasionalCents > 0) && <p className="mt-3 text-canvas-muted">{reserveSummary(flow)}</p>}
       <p className="mt-3 text-canvas-muted">{pattern.value === 'typical'
-        ? flow.leave ? 'Review your time off estimate and monthly expenses to see what can change.' : flow.availableCents < 0 ? 'You said most months look like this. Your regular costs exceed your take-home pay by ' + formatCents(-flow.availableCents) + '.' : 'Your regular costs use all your take-home pay most months.'
+        ? flow.leave || flow.occasionalCents ? 'Review your monthly spending and the amounts you’re setting aside to see what can change.' : flow.availableCents < 0 ? 'You said most months look like this. Your regular costs exceed your take-home pay by ' + formatCents(-flow.availableCents) + '.' : 'Your regular costs use all your take-home pay most months.'
         : pattern.value === 'one-time' ? 'You mentioned an unusually large expense. Check how much of it will still affect next month’s bills.'
           : 'You’re unsure whether this month was typical. A look at last month’s purchases can help.'}</p>
       <ol className="mt-5 space-y-4">
@@ -173,6 +191,7 @@ export default function CashFlowPlan({ data, flow, view, onOpen, onEdit, onUpdat
         </li>)}
       </ol>
     </section>
+    <CheckingCushion saved={data.checkingCushionCents} onSave={checkingCushionCents => onUpdate({ checkingCushionCents })} />
     <section className="relative isolate overflow-hidden rounded-[18px] p-6 text-white sm:p-8">
       <HeroBackdrop fullHeight section />
       <p className="text-sm font-semibold text-[#d2dfff]">Your next milestone</p>

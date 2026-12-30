@@ -1,5 +1,6 @@
 'use client'
 
+import CheckingCushion from './CheckingCushion'
 import { useState } from 'react'
 import { ArrowRight, Pencil } from 'lucide-react'
 import {
@@ -23,9 +24,9 @@ function SplitPreview({ breakdown, valid, goalGap, shortfall, onEdit, editing, r
   const { rows, bufferCents } = breakdown
   const amounts = rows.filter(row => colors[row.id]).sort((a, b) => b.cents - a.cents)
   const available = amounts.reduce((sum, row) => sum + row.cents, bufferCents)
-  const deductions = rows.filter(row => ['roth', 'tax', 'leave'].includes(row.id) && row.cents > 0)
-    .map(row => formatCents(row.cents) + ' for ' + ({ tax: 'taxes', roth: 'your Roth IRA', leave: 'unpaid time off' })[row.id])
-  const split = [...amounts, { id: 'checking', label: shortfall ? 'Over budget' : 'Extra checking buffer', cents: bufferCents }]
+  const deductions = rows.filter(row => ['roth', 'tax', 'leave', 'occasional'].includes(row.id) && row.cents > 0)
+    .map(row => formatCents(row.cents) + ' for ' + ({ tax: 'taxes', roth: 'your Roth IRA', leave: 'unpaid time off', occasional: 'occasional expenses' })[row.id])
+  const split = [...amounts, { id: 'checking', label: shortfall ? 'Over budget' : 'Left in checking', cents: bufferCents }]
   return (
     <section className="overflow-hidden rounded-[18px] border border-chrome-border bg-chrome-panel">
       <div className="flex flex-wrap items-start justify-between gap-4 bg-[var(--section-ink,#0b4035)] px-5 py-5 text-white sm:px-7 sm:py-6">
@@ -79,14 +80,16 @@ export function PaycheckTransferSchedule({ cashflow, allocations, frequency, fir
   const rows = getPaycheckBuckets(cashflow).filter(({ id }) => amounts[id] > 0)
   if (!rows.length) return null
   const heading = !allocations ? 'Current monthly set-asides'
-    : twiceMonthly ? 'Transfers by paycheck' : weekly ? 'Transfers per payday' : 'Monthly transfers'
+    : twiceMonthly ? 'Transfers by paycheck' : weekly ? 'Transfers per payday' : frequency === 'irregular' ? 'Monthly targets' : 'Monthly transfers'
 
   return (
     <div>
       <h3 className="text-sm font-medium text-canvas-heading">{heading}</h3>
+      {allocations && twiceMonthly && <p className="mt-1 text-sm text-canvas-muted">Each amount comes from a different paycheck. For automatic transfers, use a separate monthly schedule for each nonzero amount.</p>}
+      {allocations && frequency === 'irregular' && <p className="mt-1 text-sm text-canvas-muted">These are totals for the month. After each deposit, check what you can move toward the remaining targets.</p>}
       {weekly && allocations && (
         <p className="mt-1 text-sm text-canvas-muted">
-          These amounts leave room for {frequency === 'weekly' ? 'five' : 'three'} paydays in a month. Any unused portion stays in checking.
+          We spread each yearly target across {frequency === 'weekly' ? 52 : 26} paydays. You’ll transfer more in months with an extra paycheck.
         </p>
       )}
       <dl className="mt-2 divide-y divide-chrome-border border-t border-chrome-border">
@@ -206,6 +209,16 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
       <SplitPreview {...{ breakdown, shortfall, editing, reason, perPaycheck, goalGap }} valid={validAmounts} canToggle={canShowPaychecks}
         onToggle={setPerPaycheck} onEdit={() => setEditing(!editing)}
         title={editing ? 'Adjust your split' : confirmed ? 'Confirmed split' : suggested ? 'Suggested split' : 'Your split'} />
+      {valid && total > 0 && frequency === 'semimonthly' && <p className="px-1 text-sm text-canvas-muted">
+        {share === 50 ? 'Your plan splits transfers equally between paychecks.' : 'You’ve assigned ' + share + '% of transfers to your first paycheck and ' + (100 - share) + '% to your second.'}
+        {' '}If rent takes most of one check, {editing ? 'change the split below.' : 'choose Adjust amounts to change the split.'}
+      </p>}
+      {valid && total > 0 && frequency === 'irregular' && <p className="px-1 text-sm text-canvas-muted">
+        These are targets for the whole month. When pay arrives, cover upcoming bills and your cushion first. You can make a one-time transfer for what fits.
+      </p>}
+      {cashflow.extraIncomeCents > 0 && <p className="px-1 text-sm text-canvas-muted">
+        Includes {formatCents(cashflow.extraIncomeCents)} a month in other income. If it arrives separately, wait for that deposit before transferring its share.
+      </p>}
       {cashflow.leave && <p className="px-1 text-sm leading-relaxed text-canvas-muted">
         <strong className="text-canvas-heading">Unpaid time off</strong>
         {' '}· Keep {formatCents(cashflow.leave.monthlyCents)} a month in checking to cover about {formatCents(cashflow.leave.targetCents)} in missed pay.
@@ -354,7 +367,7 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
 
       <div className="space-y-3 px-1">
         {editing && validAmounts && <p aria-live="polite" className="font-semibold text-canvas-heading">
-          {shortfall ? 'Over budget by ' : 'Extra checking buffer · '}{formatCents(Math.abs(breakdown.bufferCents))}{perPaycheck ? ' per paycheck on average' : ' a month'}
+          {shortfall ? 'Over budget by ' : 'Left in checking · '}{formatCents(Math.abs(breakdown.bufferCents))}{perPaycheck ? ' per paycheck on average' : ' a month'}
         </p>}
         {!ready && (
           <div>
@@ -363,6 +376,10 @@ export default function PaycheckPlan({ journeyData, cashflow, retirementKnown, o
               : <PlanUpdateButton step="Debt" />}
           </div>
         )}
+        <CheckingCushion saved={journeyData.checkingCushionCents} onSave={cents => {
+          onUpdate('checkingCushionCents', cents)
+          setTimingChecked(false)
+        }} />
         {ready && valid && needsTiming && !confirmed && (
           <label className="flex items-start gap-2 text-sm text-canvas-text">
             <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-plan-action" checked={timingChecked} onChange={(event) => setTimingChecked(event.target.checked)} />

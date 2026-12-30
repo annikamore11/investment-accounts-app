@@ -30,11 +30,14 @@ export function monthlyBudget(flow, allocations) {
   const takeHome = takeHomeCents - tax
   const outflow = living + debt
   const leave = flow.leave?.monthlyCents ?? 0
-  const savings = takeHome - outflow - leave - bufferCents
+  const occasional = flow.occasionalCents ?? 0
+  const savings = takeHome - outflow - leave - occasional - bufferCents
   return {
     takeHome: flow.hasIncome === false ? null : takeHome,
     living: flow.hasSpending === false ? null : living,
     debt: flow.hasDebtInfo ? debt : null,
+    ...(occasional ? { occasional } : {}),
+    ...(flow.extraIncomeCents ? { extraIncome: flow.extraIncomeCents } : {}),
     ...(leave ? { leave } : {}),
     savings,
     buffer: flow.status === 'unknown' || !flow.hasDebtInfo ? null : bufferCents,

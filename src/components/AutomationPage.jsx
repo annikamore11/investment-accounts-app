@@ -83,7 +83,7 @@ export default function AutomationPage({ journeyData, onUpdate, cashflow, confir
     <div className="plan-type mb-10 space-y-5">
       <header>
         <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight text-canvas-heading outline-none md:text-4xl">Automation</h1>
-        <p className="mt-2 text-sm text-canvas-muted">Check where your money goes, then set up recurring payments and transfers with your providers.</p>
+        <p className="mt-2 text-sm text-canvas-muted">Check where your money goes, then choose how to move it after you’re paid.</p>
       </header>
 
       {pendingAccountSetup && (
@@ -105,7 +105,7 @@ export default function AutomationPage({ journeyData, onUpdate, cashflow, confir
           goalName={goalName}
         />
         {hasGoalTransfer && (
-          <p className="text-sm text-canvas-text">In your bank or brokerage, choose where you’re saving for {goalName} and use the amount above to set up a recurring transfer. Check that the transfer date leaves enough in checking for bills.</p>
+          <p className="text-sm text-canvas-text">Check any existing transfers for {goalName} before moving money. Leave enough in checking for bills.</p>
         )}
         {!transfers && <p className="text-sm text-canvas-muted">Your plan has $0 going to additional goals.</p>}
         <div className="flex flex-wrap gap-3">
@@ -130,7 +130,9 @@ export default function AutomationPage({ journeyData, onUpdate, cashflow, confir
           source={{ href: 'https://www.fidelity.com/customer-service/deposit-money', label: 'Fidelity transfer instructions' }}
           steps={[
             'In Fidelity, link the checking account you use for bills and identify the account where you keep emergency savings.',
-            'If your plan calls for a new transfer, choose a recurring cash transfer, enter the amount and date you confirmed, and review the destination.',
+            journeyData.payFrequency === 'irregular'
+              ? 'When pay arrives, choose Once for the amount you can spare toward this month’s target.'
+              : 'For automatic transfers, use the schedule above. Check the destination and choose dates after your pay arrives.',
           ]}
         />
         <AccountGuide

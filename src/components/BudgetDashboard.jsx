@@ -142,9 +142,9 @@ export const CashflowPanel = ({ journeyData, paycheckPlan }) => {
   const cashflow = getMoneyFlow(journeyData)
   const { expenses, debtMinPayments } = cashflow
   const iraMonthly = paycheckPlan ? paycheckPlan.allocations.roth / 100 : cashflow.iraMonthly
-  const income = getPayAfterTaxSetAside(cashflow, paycheckPlan?.allocations)
-  const outgoings = expenses + debtMinPayments + iraMonthly + (cashflow.leave?.monthlyCents ?? 0) / 100
-  const outgoingLabel = iraMonthly > 0 || cashflow.leave ? 'Committed' : 'Bills and debt'
+  const income = getPayAfterTaxSetAside(cashflow, paycheckPlan?.allocations) + cashflow.extraIncomeCents / 100
+  const outgoings = expenses + debtMinPayments + iraMonthly + ((cashflow.leave?.monthlyCents ?? 0) + cashflow.occasionalCents) / 100
+  const outgoingLabel = iraMonthly > 0 || cashflow.leave || cashflow.occasionalCents > 0 ? 'Committed' : 'Bills and debt'
   const scale = Math.max(income, outgoings, 1)
   const overspend = Math.max(0, outgoings - income)
   // Bonus and commission don't move the bars — the meter compares regular
@@ -170,8 +170,8 @@ export const CashflowPanel = ({ journeyData, paycheckPlan }) => {
           {overspend > 0 && <Bar percent={(overspend / scale) * 100} color="var(--color-chart-over)" />}
         </MeterRow>
       </div>
-      {(iraMonthly > 0 || cashflow.leave) && (
-        <p className="mt-3 text-sm text-canvas-muted">Committed money includes bills and debt minimums{iraMonthly > 0 && ', Roth IRA contributions'}{cashflow.leave && ' and your unpaid time off reserve'}.</p>
+      {(iraMonthly > 0 || cashflow.leave || cashflow.occasionalCents > 0) && (
+        <p className="mt-3 text-sm text-canvas-muted">Committed money includes bills and debt minimums{iraMonthly > 0 && ', Roth IRA contributions'}{cashflow.occasionalCents > 0 && ', occasional expenses'}{cashflow.leave && ' and your unpaid time off reserve'}.</p>
       )}
       {overspend > 0 && (
         <p className="mt-3 text-sm text-canvas-text">
@@ -319,7 +319,7 @@ export const IncomePanel = ({ journeyData, paycheckPlan, onOpenPaycheckPlan }) =
 
       {perPaycheck && (
         <p className="mt-3 text-xs text-canvas-muted">
-          Average per paycheck, based on {paychecksPerMonth} paychecks a month. Individual paychecks and bills may vary.
+          Average per paycheck, based on {Math.round(paychecksPerMonth * 12)} paychecks a year. Individual paychecks and bills may vary.
         </p>
       )}
 

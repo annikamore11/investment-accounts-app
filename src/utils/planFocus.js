@@ -102,7 +102,7 @@ const getFoundationAssessment = (sectionComplete) => {
   }
   if (!sectionComplete.investing) {
     return {
-      ...recommend('investing', 'What could investing help you do?', 'Tell us what you’re saving for and when you need the money.', 'Explore investing'),
+      ...recommend('investing', 'What could investing help you do?', 'Tell us what you’re saving for and when you need the money.', 'Open Investing'),
       assessment,
     }
   }

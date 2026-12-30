@@ -41,7 +41,7 @@ export const SECTION_META = {
     short: 'Investing',
     lead: 'Explore how investing could help you reach a goal before retirement.',
     unlockReason: 'See how your timeline affects the choice between saving and investing.',
-    exploreLabel: 'Explore investing',
+    exploreLabel: 'Open Investing',
   },
 }
 

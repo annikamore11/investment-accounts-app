@@ -1,5 +1,6 @@
 'use client'
 
+import BudgetExtras, { useBudgetExtras } from './BudgetExtras'
 import { useState } from 'react'
 import StepContainer from '@/components/ui/StepContainer'
 import StepNavigation from '@/components/ui/StepNavigation'
@@ -59,7 +60,10 @@ function getSavedPay(journeyData, selfEmployed) {
   const multiplier = mode === 'salary' ? 1 / 12 : (PAYCHECKS_PER_MONTH[frequency] || 1)
   const original = String(journeyData.incomeEntryAmount ?? '')
   let amount = ''
-  if (isPayAmount(original) && Math.round(Number(original) * multiplier) === monthly) amount = original
+  // Earlier plans used 2.17 or 4.33 checks per month. Keep the entered check
+  // intact when those users return to update their pay.
+  const matches = factor => Math.round(Number(original) * factor) === monthly
+  if (isPayAmount(original) && (matches(multiplier) || (mode === 'paycheck' && matches(Number(multiplier.toFixed(2)))))) amount = original
   else if (hasSavedPay) amount = String(Number((monthly / multiplier).toFixed(2)))
 
   // Keep the actual second figure if they entered it. Self-employment asks for tax set aside.
@@ -184,6 +188,7 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
   const [leave, setLeave] = useState(expired ? null : journeyData.unpaidLeave ?? null)
   const [hasBonusIncome, setHasBonusIncome] = useState(journeyData.hasBonusIncome ?? null)
   const [annualBonusAmount, setAnnualBonusAmount] = useState(String(journeyData.annualBonusAmount || ''))
+  const extras = useBudgetExtras(journeyData.additionalIncome)
   const { isExiting, transitionTo } = useStepTransition()
 
   const givingGross = selfEmployed || entryBasis === 'gross'
@@ -224,6 +229,7 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
   const incompleteLeave = leave && leave.by === ''
   const updated = {
     ...payInput,
+    additionalIncome: extras.value,
     grossMonthlyIncome: amount ? grossMonthly : '',
     netMonthlyIncome: amount ? netMonthly : '',
     incomeEstimatedSide: estimatedSide,
@@ -232,11 +238,12 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
     annualBonusAmount: hasBonusIncome === true ? Number(annualBonusAmount) || 0 : '',
     ...(hasBonusIncome === false ? { bonus401kMode: null, bonus401kPercent: null } : {}),
   }
-  const { leave: reserve, bonus, bonusMonthly, leftover, leftoverWithBonus, coveredByBonus } = getMoneyFlow({ ...journeyData, ...updated })
+  const { leave: reserve, extraIncomeCents, occasionalCents, bonus, bonusMonthly, leftover, leftoverWithBonus, coveredByBonus } = getMoneyFlow({ ...journeyData, ...updated })
 
   const isComplete =
     Boolean(frequency) && isPayAmount(amount)
     && (givingGross || enteredMonthly === 0 || retirementTreatment !== null)
+    && extras.complete
     && (!showLeave || !leave || Boolean(reserve))
     && hasBonusIncome !== null && (hasBonusIncome === false || Number.isSafeInteger(bonus.gross) && bonus.gross > 0)
 
@@ -277,8 +284,10 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
               ? 'Enter your earnings before tax. We’ll estimate how much to set aside.'
               : 'Use your bank deposit for pay after taxes or the gross amount on your pay stub for pay before tax.'}
             {entryMode === 'salary' && ' Base salary only — leave out bonus or commission. There’s a separate question for those below.'}
-            {frequency === 'irregular' && ' For irregular pay, use an average month or your yearly total.'}
           </StepPrompt>
+          {frequency === 'irregular' && <p className="-mt-1 mb-3 text-sm leading-relaxed text-primary-700">
+            Use a lower month you can count on so your plan still works when pay dips. For a yearly estimate, multiply that month by 12.
+          </p>}
 
           <div className="mb-4 flex flex-wrap gap-3">
             <Switch
@@ -496,31 +505,35 @@ const Income = ({ journeyData, updateJourneyData, nextStep, prevStep, getStepInd
         </div>
       )}
 
-      {Boolean(journeyData.monthlyExpenses) && netMonthly > 0 && (
+      {frequency && isPayAmount(amount) && <BudgetExtras income {...extras.question} />}
+
+      {journeyData.monthlyExpenses !== '' && (netMonthly > 0 || extraIncomeCents > 0) && (
         <div className={`mb-6 rounded-xl border-2 p-4 ${
-          leftoverWithBonus >= 0
+          leftover >= 0
             ? 'border-accent-green-700 bg-accent-green-50'
             : 'border-rust-300 bg-rust-50'
         }`}>
           <p className="mb-1 text-xs text-primary-700">
+            {extraIncomeCents > 0 && 'Includes ' + formatCents(extraIncomeCents) + ' in other income. '}
             After expenses{debtMinPayments > 0 ? ' & minimum debt payments' : ''} of {money(totalExpenses)}
+            {occasionalCents > 0 && ', ' + formatCents(occasionalCents) + ' for occasional expenses'}
             {reserve && ' and ' + formatCents(reserve.monthlyCents) + ' for unpaid time off'}
           </p>
           <p className="text-xl font-bold">
-            {leftoverWithBonus >= 0 ? (
-              <span className="text-accent-green-700">{money(leftoverWithBonus)} left over per month</span>
+            {leftover >= 0 ? (
+              <span className="text-accent-green-700">{formatCents(Math.round(leftover * 100))} left over per month</span>
             ) : (
-              <span className="text-rust-700">{money(Math.abs(leftoverWithBonus))} short per month</span>
+              <span className="text-rust-700">{formatCents(Math.round(-leftover * 100))} short per month</span>
             )}
           </p>
           {coveredByBonus && (
             <p className="mt-1 text-xs text-accent-green-700">
-              Regular pay falls short by {money(Math.abs(leftover))} a month. Your estimated take-home from bonuses and commissions covers that gap on average.
+              Bonuses and commissions could cover this gap on average. We use regular income for the plan because that extra pay can vary.
             </p>
           )}
           {!coveredByBonus && bonusMonthly > 0 && leftover < 0 && (
             <p className="mt-1 text-xs text-rust-700">
-              This includes estimated bonus and commission take-home ({money(bonusMonthly)}/mo). Without it, you’d be {money(Math.abs(leftover))} short.
+              Bonuses and commissions could narrow this gap to about {money(Math.abs(leftoverWithBonus))} a month on average.
             </p>
           )}
         </div>

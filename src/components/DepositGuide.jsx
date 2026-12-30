@@ -91,8 +91,14 @@ export default function DepositGuide({ journeyData, confirmedPlan, onEdit, choic
             )}
             {goal && fidelity && <a className={link} href={FIDELITY_TRANSFER_URL} target="_blank" rel="noopener noreferrer">How to transfer money to Fidelity</a>}
             {goal && setup.useExisting && <p>Leave your emergency savings untouched. Use only the cash set aside for this goal.</p>}
+            {!firstDeposit && confirmedPlan && journeyData.payFrequency === 'irregular' && <p className="text-sm text-canvas-muted">
+              This example uses the full monthly target. If your deposit was smaller, use the amount that actually arrived.
+            </p>}
+            {!firstDeposit && fidelity && amounts.length === 2 && <p className="text-sm text-canvas-muted">
+              For automatic deposits, choose Monthly separately for each paycheck that contributes to this account. Check the combined total before adding a transfer.
+            </p>}
             {variablePaydays && (
-              <p className="text-sm text-canvas-muted">Your transfer schedule leaves room for {journeyData.payFrequency === 'weekly' ? 'five' : 'three'} paydays in a month. With fewer paydays, the remainder stays in checking.</p>
+              <p className="text-sm text-canvas-muted">Your monthly goal is an average across {journeyData.payFrequency === 'weekly' ? 52 : 26} paydays a year. The total varies with the number of paychecks each month.</p>
             )}
             <p>Check pending orders first so you don’t buy twice.</p>
           </DepositStep>

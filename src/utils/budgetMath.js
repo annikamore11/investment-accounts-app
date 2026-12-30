@@ -1,3 +1,4 @@
+import { monthlyExtraCents } from '@/utils/budgetExtras'
 import { calendarMonth, goalMonths, isGoalMonth } from '@/utils/accountSetup'
 import { estimateBonusTax, estimateGrossMonthly, estimateNetMonthly } from '@/utils/taxEstimate'
 
@@ -11,8 +12,8 @@ import { estimateBonusTax, estimateGrossMonthly, estimateNetMonthly } from '@/ut
 // monthly figure back to a per-paycheck one — 401(k) elections are set per
 // paycheck, not monthly).
 export const PAYCHECKS_PER_MONTH = {
-  weekly: 4.33,
-  biweekly: 2.17,
+  weekly: 52 / 12,
+  biweekly: 26 / 12,
   semimonthly: 2,
   monthly: 1,
   irregular: 1,
@@ -21,8 +22,7 @@ export const PAYCHECKS_PER_MONTH = {
 export const getPaychecksPerMonth = (journeyData) =>
   PAYCHECKS_PER_MONTH[journeyData.payFrequency] || 1
 
-// Unlike the rounded monthly budget averages, a yearly projection needs
-// whole pay periods. Irregular pay is entered as a monthly average.
+// Irregular pay is entered as a monthly amount.
 export const getPaychecksPerYear = ({ payFrequency }) =>
   ({ weekly: 52, biweekly: 26, semimonthly: 24 })[payFrequency] || 12
 
@@ -283,10 +283,7 @@ export function getLeaveReserve(data, net, today = calendarMonth()) {
   return { days, targetCents, monthlyCents: Math.ceil(targetCents / months), by: by || null }
 }
 
-export const getLeftover = (journeyData) => {
-  const net = getMonthlyIncome(journeyData)
-  return net - getTotalExpenses(journeyData) - (getLeaveReserve(journeyData, net)?.monthlyCents ?? 0) / 100
-}
+export const getLeftover = journeyData => getMoneyFlow(journeyData).leftover
 
 // Retirement saving that comes out of take-home rather than out of payroll.
 // A Roth IRA is funded from an account the money has already landed in, so
@@ -322,7 +319,10 @@ export const getMoneyFlow = (journeyData) => {
   const bonus = getBonusFigures(journeyData)
   const bonusMonthly = bonus.net / 12
   const leave = getLeaveReserve(journeyData, figures.net)
-  const leftover = figures.net - expenses - debtMinPayments - (leave?.monthlyCents ?? 0) / 100
+  const extraIncomeCents = monthlyExtraCents(journeyData.additionalIncome)
+  const occasionalCents = monthlyExtraCents(journeyData.occasionalExpenses)
+  const leftover = (Math.round(figures.net * 100) + extraIncomeCents - Math.round(expenses * 100)
+    - Math.round(debtMinPayments * 100) - occasionalCents - (leave?.monthlyCents ?? 0)) / 100
   // Bonus and commission only enter the picture once regular pay alone
   // falls short of costs — never piled on top of a leftover that's
   // already positive, so a windfall can't make a surplus look bigger than
@@ -336,6 +336,8 @@ export const getMoneyFlow = (journeyData) => {
   return {
     ...figures,
     leave,
+    extraIncomeCents,
+    occasionalCents,
     taxesWithheld: hasTaxesWithheld(journeyData),
     expenses,
     debtMinPayments,
@@ -358,11 +360,10 @@ export const getBudgetCashflow = (journeyData, budget) => {
   // half-optional chain threw on it rather than reading as "nothing to
   // review". Same falsy answer either way for a real section state.
   const needsReview = (name) => budget?.reviewSteps?.some((step) => step.name === name)
-  const hasIncome = !needsReview('Income') && (flow.net > 0 || flow.gross > 0 || journeyData.netMonthlyIncome === 0)
+  const hasIncome = !needsReview('Income') && (flow.extraIncomeCents > 0 || flow.net > 0 || flow.gross > 0 || journeyData.netMonthlyIncome === 0)
   const hasSpending = !needsReview('Monthly spending') && journeyData.monthlyExpenses != null && journeyData.monthlyExpenses !== ''
   const hasDebtInfo = !needsReview('Debt') && (journeyData.hasDebt === false || (journeyData.hasDebt === true && journeyData.debts?.length > 0))
-  const availableCents = Math.round(flow.net * 100) - Math.round(flow.expenses * 100)
-    - Math.round(flow.debtMinPayments * 100) - Math.round(flow.iraMonthly * 100) - (flow.leave?.monthlyCents ?? 0)
+  const availableCents = Math.round(flow.leftover * 100) - Math.round(flow.iraMonthly * 100)
   const known = hasIncome && hasSpending && Number.isSafeInteger(availableCents)
   const status = !known ? 'unknown' : availableCents < 0 ? 'shortfall' : availableCents === 0 ? 'balanced' : 'surplus'
   return { ...flow, status, availableCents, hasIncome, hasSpending, hasDebtInfo }
@@ -382,9 +383,9 @@ export const getBudgetCashflow = (journeyData, budget) => {
 // and nobody needs telling about a change they just made. New payroll
 // deductions, when there are any, join the comparison here.
 export const getIncomeFiguresSnapshot = (journeyData) => {
-  const { net, gross, contributionPercent, isRoth, leftover, freeToInvest, iraPercent, leave } =
+  const { net, gross, contributionPercent, isRoth, leftover, freeToInvest, iraPercent, leave, extraIncomeCents, occasionalCents } =
     getMoneyFlow(journeyData)
-  return { net, gross, leftover, freeToInvest, contributionPercent, isRoth, iraPercent, leaveCents: leave?.monthlyCents ?? 0 }
+  return { net, gross, leftover, freeToInvest, contributionPercent, isRoth, iraPercent, extraIncomeCents, occasionalCents, leaveCents: leave?.monthlyCents ?? 0 }
 }
 
 export const getIncomeChangeNotice = (journeyData) => {
@@ -418,12 +419,14 @@ export const getIncomeChangeNotice = (journeyData) => {
   // Use the same monthly rounding as getIncomeFigures. Include any cost
   // edits since the last snapshot so the available balance reconciles.
   const previousPayroll = previousGross == null ? null : Math.round(previousGross * (seenPercent / 100))
-  const previousCosts = previousNet != null && Number.isFinite(seen.leftover) ? previousNet - seen.leftover - (seen.leaveCents ?? 0) / 100 : null
+  const previousCosts = previousNet != null && Number.isFinite(seen.leftover) ? previousNet - seen.leftover + ((seen.extraIncomeCents ?? 0) - (seen.occasionalCents ?? 0) - (seen.leaveCents ?? 0)) / 100 : null
   const changes = [
     { label: 'Gross pay', before: previousGross, now: flow.gross },
     { label: '401(k) from pay', before: previousPayroll, now: flow.deductions },
     { label: 'Take-home pay', before: previousNet, now: flow.net },
     { label: 'Expenses and debt minimums', before: previousCosts, now: flow.expenses + flow.debtMinPayments },
+    { label: 'Other regular income', before: (seen.extraIncomeCents ?? 0) / 100, now: flow.extraIncomeCents / 100 },
+    { label: 'Occasional expenses', before: (seen.occasionalCents ?? 0) / 100, now: flow.occasionalCents / 100 },
     { label: 'Unpaid time off', before: (seen.leaveCents ?? 0) / 100, now: (flow.leave?.monthlyCents ?? 0) / 100 },
     { label: 'Roth IRA', before: previousIra, now: flow.iraMonthly },
     { label: 'After expenses and Roth IRA', before: previousFree, now: flow.freeToInvest },

@@ -1,5 +1,7 @@
+import { parsePlanAmount } from '@/utils/moneyInput'
+export { parsePlanAmount, parseBalanceCents } from '@/utils/moneyInput'
 import { getGoalTimeline } from '@/utils/accountSetup'
-import { getBudgetCashflow } from '@/utils/budgetMath'
+import { getBudgetCashflow, getPaychecksPerYear } from '@/utils/budgetMath'
 import { getCombinedSavingsRate, RETIREMENT_GOAL_PERCENT } from '@/utils/retirementMath'
 
 export const EXTRA_PAYCHECK_BUCKETS = [
@@ -37,13 +39,16 @@ export const formatCents = (cents) => new Intl.NumberFormat('en-US', {
 
 export function getPaycheckPlanBasis(data, cashflow) {
   const goal = data.investingGoals?.[0]
+  const { extraIncomeCents = 0, occasionalCents = 0 } = cashflow
+  const extras = extraIncomeCents || occasionalCents
   return JSON.stringify([
     cashflow.net, cashflow.expenses, cashflow.debtMinPayments, cashflow.iraMonthly, cashflow.tax, cashflow.deductions,
     data.payFrequency, data.planFocus?.kind, data.planFocus?.backup, data.planFocus?.retirementAge,
     data.emergencyFundGoal, goal?.name, goal?.amount, goal?.timeframe,
     // Keep confirmed plans from before balance tracking valid at $0.
-    ...(goal?.savedCents > 0 || cashflow.leave ? [goal?.savedCents ?? 0] : []),
+    ...(goal?.savedCents > 0 || cashflow.leave || extras ? [goal?.savedCents ?? 0] : []),
     ...(cashflow.leave ? [cashflow.leave.monthlyCents, cashflow.leave.by] : []),
+    ...(extras ? [{ extraIncomeCents, occasionalCents }] : []),
   ])
 }
 
@@ -58,7 +63,10 @@ export function getGoalPlanChange(data, today) {
   } catch {
     return null
   }
-  if (!Array.isArray(basis) || ![14, 15, 17].includes(basis.length)) return null
+  if (!Array.isArray(basis)) return null
+  const last = basis.at(-1)
+  if (Number.isInteger(last?.extraIncomeCents) && Number.isInteger(last?.occasionalCents)) basis.pop()
+  if (![14, 15, 17].includes(basis.length)) return null
   const [name, amount, timeframe, savedCents = 0] = basis.slice(11)
   if (name === goal.name && amount === goal.amount && timeframe === goal.timeframe && savedCents === (goal.savedCents ?? 0)) return null
 
@@ -141,20 +149,6 @@ export function getExampleSplit(availableCents, primary, includeEmergency, inclu
   ]))
 }
 
-export function parsePlanAmount(value) {
-  if (!/^\d*(?:\.\d{0,2})?$/.test(value) || value === '.') return null
-  const cents = Math.round(Number(value) * 100)
-  return Number.isSafeInteger(cents) && cents >= 0 ? cents : null
-}
-
-// A blank balance is unknown. Keep it distinct from an explicit $0.
-export function parseBalanceCents(value) {
-  const text = value.trim().replace(/^\$\s*/, '')
-  if (!text) return null
-  const grouped = /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(text)
-  return parsePlanAmount(grouped ? text.replaceAll(',', '') : text)
-}
-
 export function toMonthlyPlanCents(value, payPeriods) {
   const cents = parsePlanAmount(value)
   if (cents === null) return null
@@ -176,11 +170,33 @@ export function getAutomationSchedule(cents, frequency, firstShare) {
     return [first, cents - first]
   }
   if (frequency === 'weekly' || frequency === 'biweekly') {
-    // Keep a fixed transfer within the monthly plan even in a five- or
-    // three-paycheck month. The unused portion stays in checking.
-    return [Math.floor(cents / (frequency === 'weekly' ? 5 : 3))]
+    // Monthly targets are annual averages across all paydays. A rounded
+    // recurring amount can leave a few cents to reconcile at year end.
+    return [Math.round(cents * 12 / getPaychecksPerYear({ payFrequency: frequency }))]
   }
   return [cents]
+}
+
+// Paycheck allocations describe the budget. A provider may need separate
+// instructions for each fixed date. Keep the paycheck index even at 0/100.
+export function getTransferTiming(frequency, amounts) {
+  if (frequency === 'semimonthly') {
+    const entries = amounts.map((cents, i) => ({
+      cents, label: i === 0 ? 'After the first paycheck' : 'After the second paycheck',
+    })).filter(entry => entry.cents > 0)
+    const automatic = entries.length === 2 ? 'Two monthly transfers' : 'One monthly transfer'
+    return {
+      entries,
+      choices: [{ value: 'automatic', label: automatic }, { value: 'manual', label: 'One-time transfers' }],
+    }
+  }
+  if (frequency === 'irregular') {
+    return {
+      entries: [{ cents: amounts[0], label: 'Monthly target' }],
+      choices: [{ value: 'manual', label: 'Once after I’m paid' }, { value: 'automatic', label: 'Monthly on a fixed date' }],
+    }
+  }
+  return null
 }
 
 export function isCurrentPaycheckPlan(plan, basis, cashflow) {
@@ -221,6 +237,7 @@ export function getTakeHomeBreakdown(cashflow, allocations, goalName, periods = 
     ...(cashflow.taxesWithheld === false ? [{ id: 'tax', label: 'Tax set-aside', cents: amounts.tax }] : []),
     { id: 'living', label: 'Living expenses', cents: Math.round(cashflow.expenses * 100) },
     { id: 'debt', label: 'Minimum debt payments', cents: Math.round(cashflow.debtMinPayments * 100) },
+    ...(cashflow.occasionalCents ? [{ id: 'occasional', label: 'Occasional expenses', cents: cashflow.occasionalCents }] : []),
     ...(cashflow.leave ? [{ id: 'leave', label: 'Unpaid time off reserve', cents: cashflow.leave.monthlyCents }] : []),
     { id: 'roth', label: 'Roth IRA', cents: amounts.roth },
     ...EXTRA_PAYCHECK_BUCKETS.map(({ id, label }) => ({
@@ -231,7 +248,7 @@ export function getTakeHomeBreakdown(cashflow, allocations, goalName, periods = 
   ]
   // Self-employed income is stored after the original set-aside. Put that
   // amount back once, then subtract the set-aside chosen in this plan.
-  const payReceivedCents = Math.round(cashflow.net * 100) + (cashflow.taxesWithheld === false ? Math.round(cashflow.tax * 100) : 0)
+  const payReceivedCents = Math.round(cashflow.net * 100) + (cashflow.extraIncomeCents ?? 0) + (cashflow.taxesWithheld === false ? Math.round(cashflow.tax * 100) : 0)
   const takeHomeCents = Math.round(payReceivedCents / periods)
   let assignedMonthly = 0
   let assignedPerPeriod = 0

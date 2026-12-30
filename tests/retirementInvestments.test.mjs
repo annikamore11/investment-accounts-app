@@ -83,7 +83,7 @@ test('Roth examples use the plan schedule or the recorded amount, excluding othe
   assert.deepEqual(rothPaycheckAmounts(data), [15001])
   assert.deepEqual(rothPaycheckAmounts({ payFrequency: 'biweekly', incomeEntryAmount: 52000, incomeEntryBasis: 'gross', incomeEntryMode: 'salary', otherRetirementAccountPercent: 5 }), [10000])
   const plan = { allocations: { roth: 30000, retirement: 50000 }, firstShare: 60 }
-  assert.deepEqual(rothPaycheckAmounts(data, plan), [10000])
+  assert.deepEqual(rothPaycheckAmounts(data, plan), [13846])
   assert.deepEqual(rothPaycheckAmounts({ ...data, payFrequency: 'semimonthly' }, plan), [18000, 12000])
   assert.deepEqual(rothPaycheckAmounts(data, { allocations: { roth: 0 } }), [0])
 })

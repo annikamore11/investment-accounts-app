@@ -1457,6 +1457,8 @@ article[data-section="automation"] { --section-ink:#3c5031; }
 }
 button.setup-row:hover { background:var(--plan-ground); }
 button.setup-row:focus-visible { outline:2px solid var(--plan-action); outline-offset:-3px; }
+.setup-home .setup-row[aria-current]:hover { background:color-mix(in srgb,var(--section-ink) 90%,white); }
+.setup-home .setup-row[aria-current]:focus-visible { outline-color:white; }
 .setup-number {
   --ring-fill:var(--plan-action);
   position:relative; display:grid; place-items:center;

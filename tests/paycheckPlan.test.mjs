@@ -4,7 +4,7 @@ import { getGoalTimeline } from '@/utils/accountSetup'
 import { getBudgetCashflow } from '@/utils/budgetMath'
 import { getPlanFocus } from '@/utils/planFocus'
 import {
-  displayPlanAmount, getAutomationSchedule, getConfirmedPaycheckPlan, getExampleSplit, getPaycheckPlanBasis,
+  displayPlanAmount, getAutomationSchedule, getTransferTiming, getConfirmedPaycheckPlan, getExampleSplit, getPaycheckPlanBasis,
   getGoalPlanChange, getPaycheckDraft, getPaycheckAmounts, getPaycheckBuckets, getPaycheckPlanState, getTakeHomeBreakdown, isCurrentPaycheckPlan, parseBalanceCents, parsePlanAmount,
   toMonthlyPlanCents,
 } from '@/utils/paycheckPlan'
@@ -100,10 +100,28 @@ test('editable examples leave some money in checking and never assume more than 
   for (const value of ['-1', '1.234', '.', 'Infinity', '1e3']) assert.equal(parsePlanAmount(value), null)
 })
 
-test('twice-monthly splits preserve cents and fixed transfers fit five- or three-payday months', () => {
+test('twice-monthly transfers keep the selected paychecks, including identical amounts and zero splits', () => {
+  const timing = share => getTransferTiming('semimonthly', getAutomationSchedule(85000, 'semimonthly', share))
+  assert.deepEqual(timing(30).entries.map(row => row.cents), [25500, 59500])
+  assert.deepEqual(timing(50).entries.map(row => row.cents), [42500, 42500])
+  assert.deepEqual(timing(0).entries, [{ cents: 85000, label: 'After the second paycheck' }])
+  assert.deepEqual(timing(100).entries, [{ cents: 85000, label: 'After the first paycheck' }])
+  assert.equal(timing(0).choices[0].label, 'One monthly transfer')
+  assert.equal(timing(50).choices[0].label, 'Two monthly transfers')
+})
+
+test('irregular pay shows one monthly target and leads with one-time transfers', () => {
+  const timing = getTransferTiming('irregular', [85000])
+  assert.deepEqual(timing.entries, [{ cents: 85000, label: 'Monthly target' }])
+  assert.deepEqual(timing.choices.map(choice => choice.value), ['manual', 'automatic'])
+  for (const frequency of ['monthly', 'weekly', 'biweekly']) assert.equal(getTransferTiming(frequency, [85000]), null)
+})
+
+test('twice-monthly splits preserve cents and weekly and biweekly transfers cover the annual target', () => {
   assert.deepEqual(getAutomationSchedule(10001, 'semimonthly', 20), [2000, 8001])
-  assert.deepEqual(getAutomationSchedule(10001, 'weekly', 50), [2000])
-  assert.deepEqual(getAutomationSchedule(10001, 'biweekly', 50), [3333])
+  assert.deepEqual(getAutomationSchedule(10001, 'weekly', 50), [2308])
+  assert.deepEqual(getAutomationSchedule(10001, 'biweekly', 50), [4616])
+  assert.deepEqual(getAutomationSchedule(30000, 'biweekly', 50), [13846])
   assert.deepEqual(getAutomationSchedule(10001, 'irregular', 50), [10001])
 })
 

@@ -232,8 +232,8 @@ test('a bonus or commission covers costs that regular pay alone falls short of, 
 })
 
 test('pay frequency converts a paycheck into a month', () => {
-  assert.equal(getPaychecksPerMonth({ payFrequency: 'biweekly' }), 2.17)
-  assert.equal(getPaychecksPerMonth({ payFrequency: 'weekly' }), 4.33)
+  assert.equal(getPaychecksPerMonth({ payFrequency: 'biweekly' }), 26 / 12)
+  assert.equal(getPaychecksPerMonth({ payFrequency: 'weekly' }), 52 / 12)
   assert.equal(getPaychecksPerMonth({ payFrequency: 'monthly' }), 1)
   // Unknown or unanswered means "treat it as monthly", not NaN.
   assert.equal(getPaychecksPerMonth({}), 1)
@@ -242,7 +242,7 @@ test('pay frequency converts a paycheck into a month', () => {
   assert.equal(getEnteredMonthlyPay({ incomeEntryMode: 'salary', incomeEntryAmount: 73020 }), 6085)
   assert.equal(
     getEnteredMonthlyPay({ incomeEntryMode: 'paycheck', incomeEntryAmount: 2804, payFrequency: 'biweekly' }),
-    Math.round(2804 * 2.17),
+    Math.round(2804 * 26 / 12),
   )
 })
 

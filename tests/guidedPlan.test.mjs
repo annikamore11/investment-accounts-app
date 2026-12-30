@@ -44,6 +44,24 @@ test('new sections start with an intro without recording an answer or changing q
   assert.equal(hasAnswers({ guidedPlan: { id: 'budget', step: 'Intro' } }), false)
 })
 
+test('finishing Budget unlocks every later chapter and allows resuming in any order', () => {
+  const states = sections.map(s => ({ ...s, done: s.id === 'budget' }))
+  const before = states.map(s => ({ ...s, done: false }))
+  for (const [id] of chapters.slice(1)) {
+    const chapter = states.find(s => s.id === id)
+    for (const step of ['Intro', chapterSteps(chapter, id)[0]]) {
+      const guidedPlan = { id, step }
+      assert.deepEqual(resumeGuidedPlan({ guidedPlan }, before), { id: 'budget', step: 'Intro' })
+      assert.deepEqual(resumeGuidedPlan({ guidedPlan }, states), guidedPlan)
+      assert.deepEqual(guidedChecklist({ guidedPlan }, states).find(item => item.id === id).cursor, guidedPlan)
+    }
+  }
+  const saved = { guidedPlan: { id: 'investing', step: 'Summary' } }
+  assert.deepEqual(resumeGuidedPlan(saved, states), { id: 'investing', step: 'Intro' })
+  const partial = states.map(s => s.id === 'investing' ? { ...s, started: true, resumeStep: 1 } : s)
+  assert.deepEqual(resumeGuidedPlan(saved, partial), { id: 'investing', step: 'Goal account' })
+})
+
 test('progress follows settled questions, including conditional steps, without requiring an investment review', () => {
   const partial = sections.map((section, i) => ({
     ...section, done: false, settled: new Set([[0], [0, 1], [0], [0, 1]][i]),

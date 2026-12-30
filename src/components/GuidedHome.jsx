@@ -55,7 +55,7 @@ export default function GuidedHome({ items, data, completed, onOpen, onDashboard
   const title = !current ? 'What’s changed?' : started ? 'Your snapshot is taking shape.' : 'Get your personalized financial plan.'
   const detail = starting ? 'Start with your income, bills and everyday spending. Your answers will shape what comes next.'
     : !current ? 'Update just what changed, or select a section to review your answers.'
-      : 'Your completed steps are saved. Finish the remaining questions to see your financial score and a plan built around your goals.'
+      : 'Choose any section to work on next. Your progress is saved as you go.'
   const heading = useRef(null)
   const recent = useRef(null)
   useLayoutEffect(() => {
@@ -77,28 +77,26 @@ export default function GuidedHome({ items, data, completed, onOpen, onDashboard
         {(starting ? items.slice(0, 1) : items).map((item, index) => {
           const active = item === current
           const recentCheck = completed === item.id && item.done
-          const explore = item.id === 'investing' && !item.done && !active
-          const Row = item.done || explore ? 'button' : 'div'
           return (
             <li key={item.id} data-section={item.id} ref={recentCheck ? recent : null}>
-              <Row className="setup-row" data-done={item.done} aria-current={active ? 'step' : undefined}
-                {...(Row === 'button' ? { type: 'button', onClick: () => onOpen(item.cursor) } : {})}>
+              <button type="button" className="setup-row" data-done={item.done} aria-current={active ? 'step' : undefined}
+                onClick={() => onOpen(item.cursor)}>
                 <SectionProgress item={item} number={index + 1} recent={recentCheck} />
                 <span className="setup-label">
                   {item.id === 'budget' ? 'Budget & income' : item.label}
                   {item.done && <span className="sr-only"> complete. Review</span>}
                   {active && <span className="setup-description">{descriptions[item.id]}</span>}
                 </span>
-                {explore && <span className="guide-link">{item.started ? 'Continue' : 'Explore'} <ChevronRight className="size-4" aria-hidden="true" /></span>}
+                {!active && !item.done && <span className="guide-link">{item.started ? 'Continue' : 'Start'} <ChevronRight className="size-4" aria-hidden="true" /></span>}
                 {item.done && <>
                   <span className="setup-recap">{recap(item, data)}</span>
                   <ChevronRight className="size-4 text-canvas-subtle" aria-hidden="true" />
                 </>}
-                {active && <button type="button" className="setup-start" onClick={() => onOpen(item.cursor)}>
+                {active && <span className="setup-start">
                   {item.started ? 'Continue' : item.id === 'budget' ? 'Get Started' : item.id === 'priorities' ? 'Choose my focus' : 'Start section'}
                   <ArrowRight className="size-4" aria-hidden="true" />
-                </button>}
-              </Row>
+                </span>}
+              </button>
             </li>
           )
         })}

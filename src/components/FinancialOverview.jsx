@@ -46,6 +46,7 @@ export default function FinancialOverview({ budget, planned, typical, report, ca
   const costs = [
     ['Regular expenses', living, '#489a79'],
     ['Debt minimums', debt, '#bf8753'],
+    ...(budget.occasional ? [['Occasional expenses', budget.occasional, '#bd824d']] : []),
     ...(budget.leave ? [['Unpaid time off', budget.leave, '#9076af']] : []),
     ...(savings ? [[planned ? 'Planned savings' : 'Roth IRA from checking', savings, '#5789bf']] : []),
   ]
@@ -78,8 +79,11 @@ export default function FinancialOverview({ budget, planned, typical, report, ca
         </div>
         <dl className="min-w-0 space-y-3 text-sm tabular-nums @xl:text-[15px]">
           <div className="flex flex-wrap justify-between gap-x-2 border-b border-chrome-border pb-3 font-semibold">
-            <dt>{tax ? 'After planned tax set-aside' : 'Monthly take-home'}</dt><dd>{money(takeHome)}</dd>
+            <dt>{tax ? 'After planned tax set-aside' : 'Monthly take-home'}</dt><dd>{money(takeHome == null ? null : takeHome - (budget.extraIncome ?? 0))}</dd>
           </div>
+          {budget.extraIncome > 0 && <div className="flex flex-wrap justify-between gap-x-2 font-semibold">
+            <dt>Other regular income</dt><dd>{money(budget.extraIncome)}</dd>
+          </div>}
           {costs.map(([name, amount, color]) => <div key={name} className="flex flex-wrap justify-between gap-x-2">
             <dt className="flex items-center gap-2 text-canvas-muted">
               {track && <span className="size-2.5 rounded-sm" style={{ background: color }} />}{name}

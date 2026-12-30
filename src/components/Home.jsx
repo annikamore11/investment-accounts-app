@@ -35,7 +35,7 @@ import { getActionPlan } from '@/utils/actionPlan'
 import ActionPlan from './ActionPlan'
 import CashFlowPlan from './CashFlowPlan'
 import { guidedChecklist, INTRO, resumeGuidedPlan, snapshotPath } from '@/utils/guidedPlan'
-import SectionUnlockReveal from './SectionUnlockReveal'
+import SectionUnlockReveal, { SectionChoices } from './SectionUnlockReveal'
 import { ProfileBar } from './user/AccountMenu'
 import NotificationsBell from './NotificationsBell'
 import SaveFailureNotice from './SaveFailureNotice'
@@ -168,8 +168,7 @@ function AppHome({ user, savedJourney, persist, reset }) {
     if (activeTopic || start !== 'budget') return null
     if (!journeyData.guidedPlan && checklist[0].done) return null
     const cursor = resumeGuidedPlan(journeyData, sectionStates)
-    if (cashFirst && cursor?.id !== 'budget') return null
-    return cursor && { ...cursor, guided: true, pathBefore: path }
+    return cursor && { ...cursor, guided: true }
   })
 
   // Consume one-time shortcuts and discard blocked links so they cannot
@@ -499,13 +498,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
   const showOverview = !onboardingComplete || homeView === 'overview'
   const onOverview = showOverview && !activeSection && !activeTopic && !activeGuide && !unlockReveal
   const goGuided = (id, step, options = {}) => {
-    // A saved return link can point beyond Budget even after an edit
-    // removes the surplus. Recheck the latest answers before changing chapters.
-    if (id !== 'budget' && !existingPlan) {
+    if (id !== 'budget') {
       const latest = latestJourneyData.current || journeyData
-      const budget = getSectionState('budget', latest)
-      const nextPath = snapshotPath(budget, getBudgetCashflow(latest, budget))
-      if (nextPath === 'cash' || nextPath === 'review') {
+      if (!isSectionDone('budget', latest)) {
         updateJourneyData('guidedPlan', null)
         handleGoToTopic(null)
         return
@@ -517,19 +512,20 @@ function AppHome({ user, savedJourney, persist, reset }) {
     const review = guided && activeSection.id === id ? activeSection.review : checklist.find(item => item.id === id)?.done
     const cursor = { id, step, ...(options.returnTo ? { returnTo: options.returnTo } : {}) }
     updateJourneyData('guidedPlan', cursor)
-    setActiveSection({ ...cursor, guided: true, review, pathBefore: guided ? activeSection.pathBefore : path })
+    setActiveSection({ ...cursor, guided: true, review })
     setActiveTopic(null)
     setActiveGuide(null)
     setTopicView(null)
     toTop()
   }
+  const openChapter = cursor => goGuided(cursor.id, cursor.step, cursor)
   const finishGuided = (id, fields = {}) => {
     const updated = { ...journeyData, ...fields }
     const items = guidedChecklist(updated, sectionStates)
-    const next = !cashFirst && items.find(item => !item.done)
+    const next = items.find(item => !item.done)
     updateJourneyData({ ...fields, ...(path === 'growth' && journeyData.budgetPattern && { budgetPattern: null }), guidedPlan: next?.cursor ?? null })
     handleGoToTopic(next ? 'answers' : fields.budgetPattern ? 'actions' : null)
-    if (id === 'budget' && path === 'growth' && !fullSnapshot && (activeSection.pathBefore !== path || !activeSection.review)) setUnlockReveal(true)
+    if (id === 'budget' && !activeSection.review && next) setUnlockReveal(true)
     if (!activeSection.review) setCompletedChapter(id)
   }
   const startSetup = (id, index, options) => {
@@ -576,13 +572,11 @@ function AppHome({ user, savedJourney, persist, reset }) {
         handleGoToTopic(null)
         setChangeSummary('Budget updated. You have ' + formatCents(Math.abs(difference)) +
           (difference > 0 ? ' more' : ' less') + ' to work with each month.')
-        if (updatedPath === 'growth' && updatedPath !== activeSection.pathBefore && !fullSnapshot) setUnlockReveal(true)
         return
       }
     }
     if (activeSection.cashFirst || (updatedPath !== activeSection.pathBefore && updatedPath !== 'start')) {
       handleGoToTopic(null)
-      if (updatedPath === 'growth' && updatedPath !== activeSection.pathBefore && !fullSnapshot) setUnlockReveal(true)
       return
     }
     if (activeSection.replay === 'all') {
@@ -669,10 +663,9 @@ function AppHome({ user, savedJourney, persist, reset }) {
               // The unlock screen owns the whole content area for a beat —
               // it's the one moment in the product worth stopping for.
               if (unlockReveal) {
-                return <SectionUnlockReveal flow={cashflow}
-                  changeSummary={changeSummary}
-                  onExplore={() => goGuided('investing', checklist.find(item => item.id === 'investing').cursor.step)}
-                  onDone={() => handleGoToTopic('answers')} />
+                return <SectionUnlockReveal flow={cashflow} items={checklist} onOpen={openChapter}
+                  showActionPlan={path === 'cash'}
+                  onDone={() => handleGoToTopic(path === 'cash' ? 'actions' : 'answers')} />
               }
 
               // A guide takes over the content area but keeps the sidebar
@@ -707,14 +700,16 @@ function AppHome({ user, savedJourney, persist, reset }) {
                   showBudget={detailTopic === 'budget'} onCloseBudget={closeDetail}
                   notice={incomeNotice} onAcknowledge={acknowledgeIncomeChange}
                   onOpen={handleGoToTopic} onEdit={editPlan} onUpdate={updateJourneyData}
-                  onExisting={fullSnapshot ? () => { handleGoToTopic('actions'); setExistingPlan(true) } : null} />
+                  onExisting={fullSnapshot ? () => { handleGoToTopic('actions'); setExistingPlan(true) } : null}>
+                  <SectionChoices items={checklist} onOpen={openChapter} />
+                </CashFlowPlan>
               }
 
               if (showOverview && activeTopic !== 'glossary' && !activeSection) {
                 return (
                   <GuidedHome
                     data={journeyData} items={checklist} completed={completedChapter} onEditPlan={editPlan}
-                    onOpen={cursor => onboardingComplete ? goGuided(cursor.id, INTRO) : goGuided(cursor.id, cursor.step, cursor)}
+                    onOpen={cursor => fullSnapshot ? goGuided(cursor.id, INTRO) : openChapter(cursor)}
                     onDashboard={() => handleGoToTopic(null)}
                   />
                 )

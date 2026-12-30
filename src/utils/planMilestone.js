@@ -40,7 +40,7 @@ export const budgetPatterns = [
     title: 'Separate the one-time cost.',
     steps: [
       'Leave the one-time purchase out of regular expenses. If you’re still paying it off, include its monthly minimum under Debt.',
-      'For costs that come up occasionally, like car repairs, estimate a year’s total and divide by 12. That’s a monthly amount to plan for when you have room.',
+      'For costs you expect again, like car repairs, add a yearly estimate under Monthly spending. We’ll show how much to set aside each month.',
     ],
   },
   {

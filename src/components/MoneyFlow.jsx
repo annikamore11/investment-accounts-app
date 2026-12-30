@@ -87,17 +87,20 @@ const PeriodToggle = ({ perPaycheck, onChange, showAverage = false }) => (
 )
 
 export const TakeHomeBreakdown = ({ cashflow, allocations, goalName, perPaycheck = false, firstShare }) => {
+  const periods = perPaycheck ? cashflow.paychecksPerMonth : 1
+  const other = Math.round((cashflow.extraIncomeCents ?? 0) / periods)
   const { takeHomeCents, rows, bufferCents } = getTakeHomeBreakdown(
-    cashflow, allocations, goalName, perPaycheck ? cashflow.paychecksPerMonth : 1,
+    cashflow, allocations, goalName, periods,
   )
   return (
     <div>
       <FlowRow
         label={cashflow.taxesWithheld === false ? 'Pay received before tax set-aside' : 'Take-home pay'}
-        amount={takeHomeCents}
+        amount={takeHomeCents - other}
         kind="take-home"
         format={formatCents}
       />
+      {cashflow.extraIncomeCents > 0 && <FlowRow label="Other regular income" amount={other} kind="start" format={formatCents} />}
       {rows.map(({ id, label, cents }) => {
         const scheduled = firstShare != null && allocations?.[id] > 0
           ? getAutomationSchedule(allocations[id], 'semimonthly', firstShare)
@@ -113,7 +116,7 @@ export const TakeHomeBreakdown = ({ cashflow, allocations, goalName, perPaycheck
         )
       })}
       <FlowRow
-        label={bufferCents < 0 ? 'Over budget' : 'Checking buffer'}
+        label={bufferCents < 0 ? 'Over budget' : 'Left in checking'}
         caption={bufferCents < 0 ? undefined : 'Left in checking after expenses and planned savings'}
         amount={bufferCents}
         kind="total"
@@ -201,6 +204,8 @@ export const MoneyFlow = ({ journeyData, perPaycheck = false, paycheckPlan }) =>
         kind="take-home"
       />
 
+      {cashflow.extraIncomeCents > 0 && <FlowRow label="Other regular income" amount={Math.round(per(cashflow.extraIncomeCents))} kind="start" format={formatCents} />}
+      {cashflow.occasionalCents > 0 && <FlowRow label="Occasional expenses" amount={Math.round(per(cashflow.occasionalCents))} format={formatCents} />}
       {cashflow.leave && <FlowRow label="Unpaid time off reserve" amount={Math.round(per(cashflow.leave.monthlyCents))} format={formatCents} />}
       {expenses > 0 && <FlowRow label="Living expenses" amount={per(expenses)} />}
       {debtMinPayments > 0 && (

@@ -1,5 +1,6 @@
 'use client'
 
+import BudgetExtras, { useBudgetExtras } from './BudgetExtras'
 import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import StepPrompt from '@/components/ui/StepPrompt'
@@ -111,10 +112,11 @@ export default function MonthlyExpensesEstimate({ journeyData, updateJourneyData
   const [options, setOptions] = useState(() => expenseOptions(journeyData))
   const [name, setName] = useState(null)
   const [showOptionalBreakdown, setShowOptionalBreakdown] = useState(() => Object.keys(journeyData.expenseBreakdown ?? {}).length > 0)
+  const extras = useBudgetExtras(journeyData.occasionalExpenses)
   const { isExiting, transitionTo } = useStepTransition()
   const showCategories = needsHelp === true || (needsHelp === false && showOptionalBreakdown)
-  const fields = expenseFields(options, needsHelp, monthlyExpenses)
-  const isComplete = needsHelp !== null && !(showCategories && name?.trim()) && (
+  const fields = { ...expenseFields(options, needsHelp, monthlyExpenses), occasionalExpenses: extras.value }
+  const isComplete = extras.complete && needsHelp !== null && !(showCategories && name?.trim()) && (
     needsHelp ? fields.monthlyExpenses > 0 : monthlyExpenses !== '' && Number(monthlyExpenses) >= 0
   )
 
@@ -122,7 +124,7 @@ export default function MonthlyExpensesEstimate({ journeyData, updateJourneyData
     <StepContainer preview={fields} title="Monthly spending" isExiting={isExiting}>
       <dl className="mb-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 rounded-xl bg-accent-green-50 p-4 text-base leading-snug text-primary-900">
         <dt className="font-semibold text-accent-green-700">Include</dt>
-        <dd>Rent or mortgage, bills and everyday purchases.</dd>
+        <dd>Rent or mortgage, bills and everyday purchases. If benefits cover part of a cost, count only what you pay.</dd>
         <dt className="font-semibold">Leave out</dt>
         <dd className="font-semibold">Other debt payments and payroll deductions.</dd>
       </dl>
@@ -160,6 +162,8 @@ export default function MonthlyExpensesEstimate({ journeyData, updateJourneyData
           <output className="text-2xl font-semibold tabular-nums">${fields.monthlyExpenses.toLocaleString('en-US')}</output>
         </div>
       )}
+
+      {needsHelp !== null && <BudgetExtras {...extras.question} />}
 
       <StepNavigation
         onNext={() => {

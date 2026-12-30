@@ -52,7 +52,9 @@ function Budget({ flow, budget, planned, edit, notice, onAcknowledge }) {
     </div>
     <p className="mb-1 text-sm text-canvas-muted">Choose a monthly amount to update it.</p>
     <Row label={flow.taxesWithheld === false ? 'After tax set-aside' : 'Take-home pay'}
-      value={takeHome == null ? 'Add income' : formatCents(takeHome)} onEdit={() => edit('Income')} />
+      value={takeHome == null ? 'Add income' : formatCents(takeHome - (budget.extraIncome ?? 0))} onEdit={() => edit('Income')} />
+    {budget.extraIncome > 0 && <Row label="Other regular income" value={formatCents(budget.extraIncome)} onEdit={() => edit('Income')} />}
+    {budget.occasional > 0 && <Row label="Occasional expenses" value={formatCents(budget.occasional)} onEdit={() => edit('Monthly spending')} />}
     <Row label="Regular expenses" value={living == null ? 'Add expenses' : formatCents(living)} onEdit={() => edit('Monthly spending')} />
     <Row label="Debt minimums" value={debt == null ? 'Add details' : formatCents(debt)} onEdit={() => edit('Debt')} />
     {budget.leave > 0 && <Row label="Unpaid time off" value={formatCents(budget.leave)} onEdit={() => edit('Income')} />}

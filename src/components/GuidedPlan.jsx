@@ -199,7 +199,7 @@ export default function GuidedPlan({ cursor, journeyData: data, onUpdate, sectio
       <GuidedQuestion {...{ section, position, data, go, back, onUpdate, summary, returnTo }} />
     )
     if (id === 'budget' && snapshotPath(section, cashflow) === 'cash') {
-      return <BudgetPatternQuestion flow={cashflow} pattern={data.budgetPattern} backButton={backButton}
+      return <BudgetPatternQuestion flow={cashflow} pattern={data.budgetPattern} backButton={backButton} submitLabel="Finish budget"
         onSave={budgetPattern => finish(id, { budgetPattern })} />
     }
     if (section) {

@@ -1,4 +1,4 @@
-// The checklist retains all progress, even when the app only shows Budget.
+// Cash flow determines which action plan to show after Budget.
 // Use recurring income, never a bonus or the balance of a single paycheck.
 export function snapshotPath(budget, flow) {
   if (!budget.done) return 'start'
@@ -61,8 +61,13 @@ export function resumeGuidedPlan(data, sections) {
   const section = sections.find(s => s.id === saved.id)
   const names = chapterSteps(section, saved.id)
   if (saved.step !== INTRO && !names.includes(saved.step)) return fallback
-  if (gap && (chapterIndex(saved.id) > chapterIndex(gap.id)
-    || (gap.id === saved.id && names.indexOf(saved.step) > gap.resumeStep))) return fallback
+  // Budget is the only prerequisite. Within the chosen section, still
+  // stop at the first unanswered question if its steps have changed.
+  if (gap?.id === 'budget' && saved.id !== 'budget') return fallback
+  if (section && !section.done && names.indexOf(saved.step) > section.resumeStep) {
+    return { id: saved.id, step: startingStep(section) }
+  }
+  if (gap && section?.done && saved.step !== 'Summary' && chapterIndex(saved.id) > chapterIndex(gap.id)) return fallback
   const cursor = { id: saved.id, step: saved.step }
   const target = restoreStep(saved.returnTo)
   if (target && chapterIndex(target.id) >= 0) {
